@@ -482,18 +482,18 @@ export const tools = [
     // ==========================================
     {
         name: "zygo_get_settings",
-        description: "Get all site settings including branding (site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text), canonical_origin, docs, and analytics (analytics_enabled, analytics_site_tag).",
+        description: "Get all site settings including branding (site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text), canonical_origin, docs, analytics (analytics_enabled, analytics_site_tag), and Cloudflare Email Service settings (email_enabled, email_from_address, email_from_name, email_cf_account_id, email_api_key, email_notify_submissions, email_notify_to).",
         inputSchema: { type: "object", properties: {} }
     },
     {
         name: "zygo_update_settings",
-        description: "Update site settings in the backend (e.g. site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text, canonical_origin, docs_path, analytics_enabled, analytics_site_tag).",
+        description: "Update site settings in the backend (e.g. site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text, canonical_origin, docs_path, analytics_enabled, analytics_site_tag, email_enabled, email_from_address, email_from_name, email_cf_account_id, email_api_key, email_notify_submissions, email_notify_to).",
         inputSchema: {
             type: "object",
             properties: {
                 settings: {
                     type: "object",
-                    description: "Key-value map of settings to update (e.g. { site_logo: 'https://...', analytics_enabled: 'true', analytics_site_tag: 'cfa123' })",
+                    description: "Key-value map of settings to update (e.g. { site_logo: 'https://...', analytics_enabled: 'true', email_enabled: 'true', email_from_address: 'noreply@example.com' })",
                     properties: {
                         site_title: { type: "string", description: "Site title" },
                         site_logo: { type: "string", description: "Public URL to site logo" },
@@ -504,11 +504,41 @@ export const tools = [
                         canonical_origin: { type: "string", description: "Primary public domain / origin" },
                         docs_path: { type: "string", description: "Documentation root URL path" },
                         analytics_enabled: { type: "string", description: 'Enable or disable analytics tracking ("true" or "false")' },
-                        analytics_site_tag: { type: "string", description: "Cloudflare Web Analytics Site Tag / token for RUM tracking" }
+                        analytics_site_tag: { type: "string", description: "Cloudflare Web Analytics Site Tag / token for RUM tracking" },
+                        email_enabled: { type: "string", description: 'Enable or disable transactional emails ("true" or "false")' },
+                        email_from_address: { type: "string", description: "Verified sender email address on a Cloudflare Email Sending onboarded domain" },
+                        email_from_name: { type: "string", description: "Optional sender display name (defaults to site title)" },
+                        email_cf_account_id: { type: "string", description: "Cloudflare Account ID for Email Sending REST API transport" },
+                        email_api_key: { type: "string", description: "Cloudflare API Token with Account -> Email Sending: Edit permission" },
+                        email_notify_submissions: { type: "string", description: 'Enable or disable contact form submission email alerts ("true" or "false")' },
+                        email_notify_to: { type: "string", description: "Comma-separated recipient email address(es) for contact form alerts" }
                     }
                 }
             },
             required: ["settings"]
+        }
+    },
+    {
+        name: "zygo_get_email_status",
+        description: "Get Cloudflare Email Service configuration status, active transport (binding, rest_api, or none), sender info, and contact form alert settings.",
+        inputSchema: {
+            type: "object",
+            properties: {},
+            additionalProperties: false
+        }
+    },
+    {
+        name: "zygo_send_test_email",
+        description: "Send a test transactional email via Cloudflare Email Service to verify email configuration.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                to: {
+                    type: "string",
+                    description: "Optional recipient email address (defaults to the authenticated admin's email)"
+                }
+            },
+            additionalProperties: false
         }
     },
     {
@@ -739,9 +769,28 @@ export const tools = [
                 avatar_url: {
                     type: "string",
                     description: "Optional avatar image URL"
+                },
+                send_invite: {
+                    type: "boolean",
+                    description: "Whether to automatically send an invitation email if email sending is enabled (defaults to true)"
                 }
             },
             required: ["email"],
+            additionalProperties: false
+        }
+    },
+    {
+        name: "zygo_resend_user_invite",
+        description: "Resend the onboarding invitation email to an existing CMS user by numeric ID.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                id: {
+                    type: "number",
+                    description: "Numeric ID of the user to resend the invitation email to (required)"
+                }
+            },
+            required: ["id"],
             additionalProperties: false
         }
     },
@@ -1363,6 +1412,35 @@ export async function handleCallTool(request, customContext = {}) {
             return { toolResult: data, content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
         }
 
+        if (request.params.name === "zygo_get_email_status") {
+            const res = await fetch(activeGetApiUrl('/admin/email/status'), { headers: activeHeaders });
+            if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+            const data = await res.json();
+            return { toolResult: data, content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+        }
+
+        if (request.params.name === "zygo_send_test_email") {
+            const args = request.params.arguments || {};
+            const payload = {};
+            if (args.to !== undefined) {
+                if (typeof args.to !== "string" || !args.to.trim()) {
+                    throw new Error('Field "to" must be a non-empty email string.');
+                }
+                payload.to = args.to.trim();
+            }
+            const res = await fetch(activeGetApiUrl('/admin/email/test'), {
+                method: "POST",
+                headers: {
+                    ...activeHeaders,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+            const data = await res.json();
+            return { toolResult: data, content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+        }
+
         if (request.params.name === "zygo_get_ai_crawl_settings") {
             const res = await fetch(activeGetApiUrl('/cloudflare/ai-crawl'), { headers: activeHeaders });
             if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
@@ -1537,7 +1615,8 @@ export async function handleCallTool(request, customContext = {}) {
             request.params.name === "zygo_list_users" ||
             request.params.name === "zygo_create_user" ||
             request.params.name === "zygo_update_user" ||
-            request.params.name === "zygo_delete_user"
+            request.params.name === "zygo_delete_user" ||
+            request.params.name === "zygo_resend_user_invite"
         ) {
             return await handleUserToolCall(
                 request.params.name,
@@ -1611,6 +1690,12 @@ async function handleUserToolCall(toolName, args, activeGetApiUrl, activeHeaders
                 payload[field] = args[field].trim();
             }
         }
+        if (args.send_invite !== undefined) {
+            if (typeof args.send_invite !== "boolean") {
+                throw new Error('Field "send_invite" must be a boolean.');
+            }
+            payload.send_invite = args.send_invite;
+        }
         const res = await fetch(activeGetApiUrl('/admin/users'), {
             method: "POST",
             headers: {
@@ -1681,6 +1766,16 @@ async function handleUserToolCall(toolName, args, activeGetApiUrl, activeHeaders
             data = { success: true, id: userId };
         }
         return jsonToolResult(data);
+    }
+
+    if (toolName === "zygo_resend_user_invite") {
+        const userId = parseUserId(args.id);
+        const res = await fetch(activeGetApiUrl(`/admin/users/${userId}/resend-invite`), {
+            method: "POST",
+            headers: activeHeaders
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        return jsonToolResult(await res.json());
     }
 
     throw new Error(`Unknown user tool: ${toolName}`);
