@@ -6,6 +6,7 @@ import { WebMCPToolDefinition, WebMCPToolResult } from '../lib/webmcp/types';
 import { createGlobalEntryTools } from '../lib/webmcp/entryTools';
 import { createGlobalTemplateTools } from '../lib/webmcp/templateTools';
 import { createGlobalThemeMediaMenuTools } from '../lib/webmcp/themeAndMediaTools';
+import { createGlobalEmailTools } from '../lib/webmcp/emailTools';
 
 const RouterNavigationBridge: React.FC<{
   navigateRef: React.MutableRefObject<(path: string) => void>;
@@ -263,6 +264,7 @@ export const WebMCPProvider: React.FC<WebMCPProviderProps> = ({
     const globalEntryTools = createGlobalEntryTools();
     const globalTemplateTools = createGlobalTemplateTools();
     const globalThemeMediaTools = createGlobalThemeMediaMenuTools();
+    const globalEmailTools = createGlobalEmailTools();
 
     const cleanup = registry.registerTools([
       navigateTool,
@@ -272,6 +274,7 @@ export const WebMCPProvider: React.FC<WebMCPProviderProps> = ({
       ...globalEntryTools,
       ...globalTemplateTools,
       ...globalThemeMediaTools,
+      ...globalEmailTools,
     ]);
 
     return cleanup;

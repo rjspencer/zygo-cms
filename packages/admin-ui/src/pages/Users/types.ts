@@ -14,10 +14,30 @@ export interface UserItem {
 
 export type UserRole = 'admin' | 'editor' | 'author';
 
+export interface InviteEmailOutcome {
+  attempted: boolean;
+  sent: boolean;
+  transport?: 'binding' | 'rest_api' | string;
+  message_id?: string;
+  error?: string;
+}
+
 export interface InviteUserPayload {
   email: string;
   display_name?: string;
   role: string;
+  send_invite?: boolean;
+}
+
+export type CreateUserResponse = UserItem & {
+  invite_email?: InviteEmailOutcome;
+};
+
+export interface ResendInviteResponse {
+  success: boolean;
+  user_id: number;
+  email: string;
+  invite_email: InviteEmailOutcome;
 }
 
 export interface EditUserPayload {
@@ -32,4 +52,5 @@ export interface InvitedUserForEmail {
   email: string;
   displayName?: string;
   role: string;
+  inviteEmail?: InviteEmailOutcome;
 }

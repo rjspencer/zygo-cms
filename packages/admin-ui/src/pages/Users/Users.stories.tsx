@@ -53,6 +53,9 @@ const createQueryClient = (initialUsers?: UserItem[]) => {
     defaultOptions: {
       queries: {
         retry: false,
+        staleTime: Infinity,
+        refetchOnMount: false,
+        refetchOnWindowFocus: false,
       },
     },
   });

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, Callout } from '@radix-ui/themes';
-import { InfoCircledIcon } from '@radix-ui/react-icons';
+import { InfoCircledIcon, CheckCircledIcon, ExclamationTriangleIcon } from '@radix-ui/react-icons';
 import { useUsersData } from './hooks/useUsersData';
 import { useUsersState } from './hooks/useUsersState';
 import { UsersHeader } from './components/UsersHeader/UsersHeader';
@@ -22,6 +22,7 @@ export const Users: React.FC = () => {
     inviteMutation,
     editMutation,
     deleteMutation,
+    resendInviteMutation,
   } = useUsersData({
     onInviteSuccess: (data, variables) => {
       userState.closeInviteModal();
@@ -33,6 +34,7 @@ export const Users: React.FC = () => {
           data.display_name ||
           '',
         role: variables.role || data.role || 'author',
+        inviteEmail: data.invite_email,
       });
     },
     onEditSuccess: () => {
@@ -63,6 +65,28 @@ export const Users: React.FC = () => {
         </Callout.Root>
       )}
 
+      {resendInviteMutation.isSuccess && resendInviteMutation.data && !resendInviteMutation.isPending && (
+        <Callout.Root color="green" size="2" mb="4" role="status" data-testid="resend-invite-success">
+          <Callout.Icon>
+            <CheckCircledIcon />
+          </Callout.Icon>
+          <Callout.Text>
+            Invitation email resent to {resendInviteMutation.data.email}.
+          </Callout.Text>
+        </Callout.Root>
+      )}
+
+      {resendInviteMutation.isError && !resendInviteMutation.isPending && (
+        <Callout.Root color="red" size="2" mb="4" role="alert" data-testid="resend-invite-error">
+          <Callout.Icon>
+            <ExclamationTriangleIcon />
+          </Callout.Icon>
+          <Callout.Text>
+            {(resendInviteMutation.error as Error)?.message || 'Failed to resend invite email'}
+          </Callout.Text>
+        </Callout.Root>
+      )}
+
       <UsersTable
         search={userState.search}
         onSearchChange={userState.setSearch}
@@ -76,6 +100,12 @@ export const Users: React.FC = () => {
           userState.openDeleteModal(user);
           deleteMutation.reset();
         }}
+        onResendInvite={(user) => {
+          resendInviteMutation.mutate(user.id);
+        }}
+        resendingUserId={
+          resendInviteMutation.isPending ? (resendInviteMutation.variables ?? null) : null
+        }
       />
 
       <InviteUserDialog

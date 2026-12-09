@@ -154,6 +154,54 @@ describe('WebMCP Theme, Media & Navigation Menu Tools', () => {
       });
     });
 
+    it('update_settings schema includes Cloudflare Email Service keys and passes them to POST /api/settings', async () => {
+      const updateTool = registry.getTool('update_settings');
+      const settingsProps = (updateTool?.inputSchema.properties?.settings as any)?.properties || {};
+
+      for (const key of [
+        'email_enabled',
+        'email_from_address',
+        'email_from_name',
+        'email_cf_account_id',
+        'email_api_key',
+        'email_notify_submissions',
+        'email_notify_to',
+      ]) {
+        expect(settingsProps[key]?.type).toBe('string');
+      }
+
+      let receivedPath: string | undefined;
+      let receivedMethod: string | undefined;
+      let receivedPayload: any = null;
+      vi.spyOn(apiModule, 'apiFetch').mockImplementation(async (path, options) => {
+        receivedPath = String(path);
+        receivedMethod = options?.method;
+        receivedPayload = JSON.parse(String(options?.body || '{}'));
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      });
+
+      const emailSettings = {
+        email_enabled: 'true',
+        email_from_address: 'noreply@example.com',
+        email_from_name: 'Zygo CMS',
+        email_cf_account_id: 'cf-acct-12345',
+        email_api_key: 'cf-email-api-token',
+        email_notify_submissions: 'true',
+        email_notify_to: 'alerts@example.com, team@example.com',
+      };
+
+      const updateResult = await registry.callTool('update_settings', {
+        settings: emailSettings,
+      });
+
+      expect(updateResult.isError).toBe(false);
+      expect(receivedPath).toBe('/api/settings');
+      expect(receivedMethod).toBe('POST');
+      expect(receivedPayload).toEqual({
+        settings: emailSettings,
+      });
+    });
+
     it('update_theme_settings previews changes in dry_run mode without calling API', async () => {
       let apiCalled = false;
       server.use(

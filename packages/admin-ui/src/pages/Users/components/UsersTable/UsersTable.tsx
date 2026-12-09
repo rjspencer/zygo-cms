@@ -11,6 +11,8 @@ interface UsersTableProps {
   users: UserItem[];
   onEditUser: (user: UserItem) => void;
   onDeleteUser: (user: UserItem) => void;
+  onResendInvite?: (user: UserItem) => void;
+  resendingUserId?: number | null;
 }
 
 export const UsersTable: React.FC<UsersTableProps> = ({
@@ -20,6 +22,8 @@ export const UsersTable: React.FC<UsersTableProps> = ({
   users,
   onEditUser,
   onDeleteUser,
+  onResendInvite,
+  resendingUserId = null,
 }) => {
   return (
     <Card size="2">
@@ -69,6 +73,8 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                 user={user}
                 onEdit={onEditUser}
                 onDelete={onDeleteUser}
+                onResendInvite={onResendInvite}
+                resendingUserId={resendingUserId}
               />
             ))
           )}

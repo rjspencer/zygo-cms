@@ -4,13 +4,34 @@ import { Settings } from './Settings';
 import { Theme } from '@radix-ui/themes';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import type { SettingsApiResponse } from './types';
+import type { SettingsApiResponse, EmailStatusApiResponse } from './types';
 
-const createQueryClient = (settingsData?: SettingsApiResponse) => {
+const defaultEmailStatus: EmailStatusApiResponse = {
+  enabled: false,
+  configured: false,
+  transport: 'none',
+  has_binding: false,
+  has_api_key: false,
+  api_key_source: 'none',
+  has_account_id: false,
+  account_id_source: 'none',
+  from_address: '',
+  from_name: '',
+  notify_submissions: false,
+  notify_to: '',
+};
+
+const createQueryClient = (
+  settingsData?: SettingsApiResponse,
+  emailStatus: EmailStatusApiResponse = defaultEmailStatus
+) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
+        staleTime: Infinity,
+        refetchOnMount: false,
+        refetchOnWindowFocus: false,
       },
     },
   });
@@ -24,16 +45,21 @@ const createQueryClient = (settingsData?: SettingsApiResponse) => {
     ai_training: 'disabled',
     ai_user: 'disabled',
   });
+  client.setQueryData(['email-status'], emailStatus);
   return client;
 };
 
-const renderWithRouter = (story: React.ReactNode, settingsData?: SettingsApiResponse) => {
+const renderWithRouter = (
+  story: React.ReactNode,
+  settingsData?: SettingsApiResponse,
+  emailStatus?: EmailStatusApiResponse
+) => {
   const router = createMemoryRouter([
     {
       path: '/',
       element: (
         <Theme appearance="light" accentColor="cyan" radius="medium">
-          <QueryClientProvider client={createQueryClient(settingsData)}>
+          <QueryClientProvider client={createQueryClient(settingsData, emailStatus)}>
             {story}
           </QueryClientProvider>
         </Theme>
@@ -136,5 +162,44 @@ export const Empty: Story = {
         docs_mode_enabled: 'false',
         docs_path: '/docs',
       }),
+  ],
+};
+
+export const EmailConfigured: Story = {
+  decorators: [
+    (Story) =>
+      renderWithRouter(
+        <Story />,
+        {
+          site_title: 'Zygo Publication',
+          canonical_origin: 'https://zygo.example.com',
+          description: 'Edge-first CMS with Cloudflare Email Service.',
+          analytics_enabled: 'false',
+          analytics_site_tag: '',
+          docs_mode_enabled: 'false',
+          docs_path: '/docs',
+          email_enabled: 'true',
+          email_from_address: 'noreply@zygo.example.com',
+          email_from_name: 'Zygo Publication',
+          email_cf_account_id: 'cf-acct-0123456789abcdef',
+          email_api_key: '••••••••',
+          email_notify_submissions: 'true',
+          email_notify_to: 'editors@zygo.example.com',
+        },
+        {
+          enabled: true,
+          configured: true,
+          transport: 'binding',
+          has_binding: true,
+          has_api_key: true,
+          api_key_source: 'settings',
+          has_account_id: true,
+          account_id_source: 'settings',
+          from_address: 'noreply@zygo.example.com',
+          from_name: 'Zygo Publication',
+          notify_submissions: true,
+          notify_to: 'editors@zygo.example.com',
+        }
+      ),
   ],
 };

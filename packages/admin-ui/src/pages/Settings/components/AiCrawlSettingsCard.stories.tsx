@@ -3,25 +3,14 @@ import '@radix-ui/themes/styles.css';
 import { Theme, Box } from '@radix-ui/themes';
 import { FormProvider, useForm } from 'react-hook-form';
 import { AiCrawlSettingsCard } from './AiCrawlSettingsCard';
+import { DEFAULT_SETTINGS_VALUES } from '../hooks/useSettingsForm';
 import type { SettingsFormValues } from '../types';
 
 const defaultValues: SettingsFormValues = {
+  ...DEFAULT_SETTINGS_VALUES,
   siteTitle: 'My Awesome Site',
   canonicalOrigin: 'https://example.com',
   description: 'Example site',
-  analyticsEnabled: false,
-  analyticsSiteTag: '',
-  docsModeEnabled: false,
-  docsPath: '/docs',
-  siteLogo: '',
-  siteLogoDark: '',
-  siteFavicon: '',
-  defaultOgImage: '',
-  footerText: '',
-  aiBotsProtection: 'disabled',
-  aiSearch: 'disabled',
-  aiTraining: 'disabled',
-  aiUser: 'disabled',
 };
 
 const FormWrapper: React.FC<{ initialValues?: Partial<SettingsFormValues>; configured?: boolean }> = ({

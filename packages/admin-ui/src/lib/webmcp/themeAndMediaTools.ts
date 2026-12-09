@@ -271,7 +271,7 @@ export function createGlobalThemeMediaMenuTools(): WebMCPToolDefinition[] {
   return [
     {
       name: 'get_settings',
-      description: 'Get all site settings including branding (site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text), canonical_origin, docs, and analytics (analytics_enabled, analytics_site_tag)',
+      description: 'Get all site settings including branding (site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text), canonical_origin, docs, analytics (analytics_enabled, analytics_site_tag), and Cloudflare Email Service settings (email_enabled, email_from_address, email_from_name, email_cf_account_id, email_api_key, email_notify_submissions, email_notify_to)',
       inputSchema: {
         type: 'object',
         properties: {},
@@ -293,13 +293,13 @@ export function createGlobalThemeMediaMenuTools(): WebMCPToolDefinition[] {
     },
     {
       name: 'update_settings',
-      description: 'Update site settings in the backend (e.g. site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text, canonical_origin, docs_path, analytics_enabled, analytics_site_tag)',
+      description: 'Update site settings in the backend (e.g. site_title, site_logo, site_logo_dark, site_favicon, default_og_image, footer_text, canonical_origin, docs_path, analytics_enabled, analytics_site_tag, email_enabled, email_from_address, email_from_name, email_cf_account_id, email_api_key, email_notify_submissions, email_notify_to)',
       inputSchema: {
         type: 'object',
         properties: {
           settings: {
             type: 'object',
-            description: 'Key-value map of settings to update (e.g. site_title, analytics_enabled, analytics_site_tag)',
+            description: 'Key-value map of settings to update (e.g. site_title, analytics_enabled, email_enabled, email_from_address)',
             properties: {
               site_title: { type: 'string', description: 'Site title' },
               site_logo: { type: 'string', description: 'Public URL to site logo' },
@@ -311,6 +311,13 @@ export function createGlobalThemeMediaMenuTools(): WebMCPToolDefinition[] {
               docs_path: { type: 'string', description: 'Documentation root URL path' },
               analytics_enabled: { type: 'string', description: 'Enable or disable analytics tracking ("true" or "false")' },
               analytics_site_tag: { type: 'string', description: 'Cloudflare Web Analytics site tag/token for client-side beacon tracking' },
+              email_enabled: { type: 'string', description: 'Enable or disable automatic transactional emails ("true" or "false")' },
+              email_from_address: { type: 'string', description: 'Verified sender email address on a Cloudflare Email Sending onboarded domain' },
+              email_from_name: { type: 'string', description: 'Optional sender display name (defaults to site title)' },
+              email_cf_account_id: { type: 'string', description: 'Cloudflare Account ID for Email Sending REST API transport' },
+              email_api_key: { type: 'string', description: 'Cloudflare API Token with Account Email Sending: Edit permission' },
+              email_notify_submissions: { type: 'string', description: 'Enable or disable contact form submission email alerts ("true" or "false")' },
+              email_notify_to: { type: 'string', description: 'Comma-separated recipient email address(es) for contact form alerts' },
             },
           },
         },

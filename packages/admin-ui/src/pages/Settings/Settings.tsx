@@ -9,24 +9,38 @@ import {
   BrandingSettingsCard,
   AnalyticsSettingsCard,
   AiCrawlSettingsCard,
+  EmailSettingsCard,
   DocsSettingsCard,
   EdgeEnvironmentCard,
   CacheSettingsCard,
   BackupPortabilityCard,
 } from './components';
-import { useRegisterWebMCPTools } from '../../providers/WebMCPProvider';
+import { useRegisterWebMCPTools, useWebMCP } from '../../providers/WebMCPProvider';
 import { createGlobalBackupTools } from '../../lib/webmcp/backupTools';
+import { createGlobalEmailTools } from '../../lib/webmcp/emailTools';
 import { useSettingsData, useSettingsForm } from './hooks';
 import type { SettingsProps } from './types';
 
 export const Settings: React.FC<SettingsProps> = () => {
-  const backupTools = React.useMemo(() => createGlobalBackupTools(), []);
-  useRegisterWebMCPTools(backupTools);
+  const { registry } = useWebMCP();
+  const settingsTools = React.useMemo(() => {
+    const tools = [...createGlobalBackupTools()];
+    if (!registry.getTool('get_email_status')) {
+      tools.push(...createGlobalEmailTools());
+    }
+    return tools;
+  }, [registry]);
+  useRegisterWebMCPTools(settingsTools);
 
   const {
     data: settingsData,
     isLoading,
     aiCrawlData,
+    emailStatus,
+    sendTestEmail,
+    isSendingTestEmail,
+    testEmailSuccess,
+    testEmailError,
     isSaving,
     saveSettings,
     saveAiCrawlSettings,
@@ -78,6 +92,13 @@ export const Settings: React.FC<SettingsProps> = () => {
           <BrandingSettingsCard />
           <AnalyticsSettingsCard />
           <AiCrawlSettingsCard configured={aiCrawlData?.configured ?? false} />
+          <EmailSettingsCard
+            emailStatus={emailStatus}
+            onSendTestEmail={sendTestEmail}
+            isSendingTest={isSendingTestEmail}
+            testEmailSuccess={testEmailSuccess}
+            testEmailError={testEmailError}
+          />
           <DocsSettingsCard />
           <BackupPortabilityCard />
           <CacheSettingsCard

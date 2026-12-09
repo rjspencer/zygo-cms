@@ -1,6 +1,6 @@
 import React from 'react';
 import { Flex, Box, Text, Table, Badge, Avatar, IconButton } from '@radix-ui/themes';
-import { Pencil1Icon, TrashIcon, ExternalLinkIcon } from '@radix-ui/react-icons';
+import { Pencil1Icon, TrashIcon, ExternalLinkIcon, EnvelopeClosedIcon } from '@radix-ui/react-icons';
 import type { UserItem } from '../../types';
 import { getRoleBadgeColor, getInitials } from '../../utils';
 
@@ -8,9 +8,17 @@ interface UserTableRowProps {
   user: UserItem;
   onEdit: (user: UserItem) => void;
   onDelete: (user: UserItem) => void;
+  onResendInvite?: (user: UserItem) => void;
+  resendingUserId?: number | null;
 }
 
-export const UserTableRow: React.FC<UserTableRowProps> = ({ user, onEdit, onDelete }) => {
+export const UserTableRow: React.FC<UserTableRowProps> = ({
+  user,
+  onEdit,
+  onDelete,
+  onResendInvite,
+  resendingUserId = null,
+}) => {
   const formattedDate = user.created_at ? user.created_at.split(/[ T]/)[0] || user.created_at : '—';
   const websiteHref = user.website
     ? user.website.startsWith('http')
@@ -108,6 +116,21 @@ export const UserTableRow: React.FC<UserTableRowProps> = ({ user, onEdit, onDele
       {/* Actions */}
       <Table.Cell style={{ textAlign: 'right' }}>
         <Flex justify="end" gap="1">
+          {Boolean(user.email) && onResendInvite && (
+            <IconButton
+              style={{ cursor: resendingUserId === user.id ? 'wait' : 'pointer' }}
+              size="2"
+              variant="ghost"
+              color="cyan"
+              onClick={() => onResendInvite(user)}
+              disabled={resendingUserId === user.id}
+              title="Resend Invite Email"
+              aria-label={`Resend invite to ${user.display_name || user.email}`}
+              data-testid={`resend-invite-btn-${user.id}`}
+            >
+              <EnvelopeClosedIcon width="18" height="18" />
+            </IconButton>
+          )}
           <IconButton
             style={{ cursor: 'pointer' }}
             size="2"
