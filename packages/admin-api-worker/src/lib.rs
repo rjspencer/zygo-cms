@@ -100,9 +100,14 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .get_async("/api/me", handlers::api::get_me)
         .get_async("/api/auth/login", handlers::api::auth_login)
         
+        // Admin API routes - Email
+        .get_async("/api/admin/email/status", handlers::email::get_email_status)
+        .post_async("/api/admin/email/test", handlers::email::send_test_email)
+
         // Admin API routes - Users
         .get_async("/api/admin/users", handlers::users::list_users)
         .post_async("/api/admin/users", handlers::users::create_user)
+        .post_async("/api/admin/users/:id/resend-invite", handlers::users::resend_invite)
         .put_async("/api/admin/users/:id", handlers::users::update_user)
         .delete_async("/api/admin/users/:id", handlers::users::delete_user)
         

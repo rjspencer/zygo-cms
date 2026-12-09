@@ -820,13 +820,8 @@ pub async fn update_setting(mut req: Request, ctx: RouteContext<()>) -> Result<R
         return Response::error("No settings provided", 400);
     }
 
-    // Protect against accidentally overwriting the Turnstile secret with the masked placeholder
-    if let Some(secret) = to_update.get("turnstile_secret_key") {
-        let s = secret.trim();
-        if s == "••••••••" || s == "********" || (!s.is_empty() && s.chars().all(|c| c == '•' || c == '*')) {
-            to_update.remove("turnstile_secret_key");
-        }
-    }
+    // Protect against accidentally overwriting secret keys with masked placeholders
+    strip_masked_secret_placeholders(&mut to_update);
     if to_update.is_empty() {
         return Response::from_json(&serde_json::json!({ "success": true }));
     }
@@ -1163,11 +1158,25 @@ pub async fn get_me(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     Response::from_json(&user)
 }
 
+const REDACTED_SECRET_SETTING_KEYS: &[&str] = &["turnstile_secret_key", "email_api_key"];
+
+pub fn strip_masked_secret_placeholders(to_update: &mut std::collections::HashMap<String, String>) {
+    for &key in REDACTED_SECRET_SETTING_KEYS {
+        if let Some(secret) = to_update.get(key) {
+            if zygo_core::email::is_masked_placeholder(secret) {
+                to_update.remove(key);
+            }
+        }
+    }
+}
+
 pub fn redact_settings(map: &mut serde_json::Map<String, serde_json::Value>) {
-    if let Some(val) = map.get_mut("turnstile_secret_key") {
-        if let serde_json::Value::String(s) = val {
-            if !s.trim().is_empty() {
-                *val = serde_json::Value::String("••••••••".to_string());
+    for &key in REDACTED_SECRET_SETTING_KEYS {
+        if let Some(val) = map.get_mut(key) {
+            if let serde_json::Value::String(s) = val {
+                if !s.trim().is_empty() {
+                    *val = serde_json::Value::String("••••••••".to_string());
+                }
             }
         }
     }
@@ -1293,6 +1302,79 @@ mod tests {
         redact_settings(&mut map);
 
         assert!(map.get("turnstile_secret_key").is_none());
+        assert!(map.get("email_api_key").is_none());
+    }
+
+    #[test]
+    fn test_redact_settings_masks_email_api_key() {
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "email_from_address".to_string(),
+            serde_json::Value::String("noreply@example.com".to_string()),
+        );
+        map.insert(
+            "email_api_key".to_string(),
+            serde_json::Value::String("cf_secret_token_12345".to_string()),
+        );
+
+        redact_settings(&mut map);
+
+        assert_eq!(
+            map.get("email_from_address").unwrap().as_str().unwrap(),
+            "noreply@example.com"
+        );
+        assert_eq!(
+            map.get("email_api_key").unwrap().as_str().unwrap(),
+            "••••••••"
+        );
+    }
+
+    #[test]
+    fn test_redact_settings_ignores_empty_email_api_key() {
+        let mut map = serde_json::Map::new();
+        map.insert(
+            "email_api_key".to_string(),
+            serde_json::Value::String("   ".to_string()),
+        );
+
+        redact_settings(&mut map);
+
+        assert_eq!(
+            map.get("email_api_key").unwrap().as_str().unwrap(),
+            "   "
+        );
+    }
+
+    #[test]
+    fn test_strip_masked_secret_placeholders() {
+        let mut map = std::collections::HashMap::new();
+        map.insert("email_api_key".to_string(), "••••••••".to_string());
+        map.insert("turnstile_secret_key".to_string(), "********".to_string());
+        map.insert("email_from_address".to_string(), "noreply@example.com".to_string());
+
+        strip_masked_secret_placeholders(&mut map);
+
+        assert!(!map.contains_key("email_api_key"));
+        assert!(!map.contains_key("turnstile_secret_key"));
+        assert_eq!(
+            map.get("email_from_address").map(String::as_str),
+            Some("noreply@example.com")
+        );
+
+        // Real new secret value and explicit empty clear value are preserved
+        let mut real = std::collections::HashMap::new();
+        real.insert("email_api_key".to_string(), "new_real_cf_token".to_string());
+        real.insert("turnstile_secret_key".to_string(), "".to_string());
+        strip_masked_secret_placeholders(&mut real);
+
+        assert_eq!(
+            real.get("email_api_key").map(String::as_str),
+            Some("new_real_cf_token")
+        );
+        assert_eq!(
+            real.get("turnstile_secret_key").map(String::as_str),
+            Some("")
+        );
     }
 
     #[test]

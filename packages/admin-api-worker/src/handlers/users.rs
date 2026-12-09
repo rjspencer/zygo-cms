@@ -1,9 +1,67 @@
 use crate::auth_required;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use worker::wasm_bindgen::JsValue;
 use worker::{Request, Response, Result, RouteContext};
+use zygo_core::db;
+use zygo_core::email::{
+    build_invite_email, is_valid_email, resolve_email_status, send_outbound_email,
+    EmailDeliveryOutcome, InviteEmailParams,
+};
 use zygo_core::error::AppError;
 use zygo_core::models::{validate_user_role, User};
+
+/// Resolves the admin dashboard login URL for user invitation emails.
+pub fn resolve_admin_url(
+    req_origin: Option<&str>,
+    canonical_origin: Option<&str>,
+    admin_sub: &str,
+    is_dev: bool,
+) -> String {
+    let sub = if admin_sub.trim().is_empty() {
+        "admin"
+    } else {
+        admin_sub.trim()
+    };
+
+    if let Some(origin) = req_origin.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(parsed) = worker::Url::parse(origin) {
+            if matches!(parsed.scheme(), "http" | "https") {
+                if let Some(host) = parsed.host_str() {
+                    let port_part = parsed.port().map(|p| format!(":{}", p)).unwrap_or_default();
+                    return format!("{}://{}{}/admin", parsed.scheme(), host, port_part);
+                }
+            }
+        }
+    }
+
+    if let Some(canonical) = canonical_origin.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(parsed) = worker::Url::parse(canonical) {
+            if matches!(parsed.scheme(), "http" | "https") {
+                if let Some(host) = parsed.host_str() {
+                    let is_local_or_ip = host == "localhost" || host.parse::<std::net::IpAddr>().is_ok();
+                    let port_part = parsed.port().map(|p| format!(":{}", p)).unwrap_or_default();
+                    if is_local_or_ip {
+                        return format!("{}://{}{}/admin", parsed.scheme(), host, port_part);
+                    }
+                    let root_host = host.strip_prefix("www.").unwrap_or(host);
+                    let admin_prefix = format!("{}.", sub);
+                    let target_host = if root_host.starts_with(&admin_prefix) {
+                        root_host.to_string()
+                    } else {
+                        format!("{}.{}", sub, root_host)
+                    };
+                    return format!("{}://{}{}/admin", parsed.scheme(), target_host, port_part);
+                }
+            }
+        }
+    }
+
+    if is_dev {
+        "http://localhost:5173/admin".to_string()
+    } else {
+        "/admin".to_string()
+    }
+}
 
 /// Resolves and validates the role for user creation, defaulting omitted or empty input to `"author"`.
 pub fn resolve_and_validate_create_role(role: Option<String>) -> std::result::Result<String, String> {
@@ -38,6 +96,7 @@ pub struct CreateUserRequest {
     pub bio: Option<String>,
     pub website: Option<String>,
     pub avatar_url: Option<String>,
+    pub send_invite: Option<bool>,
 }
 
 impl Default for CreateUserRequest {
@@ -50,8 +109,16 @@ impl Default for CreateUserRequest {
             bio: None,
             website: None,
             avatar_url: None,
+            send_invite: None,
         }
     }
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateUserResponse {
+    #[serde(flatten)]
+    pub user: User,
+    pub invite_email: EmailDeliveryOutcome,
 }
 
 #[derive(Debug, Deserialize)]
@@ -139,6 +206,8 @@ pub async fn create_user(mut req: Request, ctx: RouteContext<()>) -> Result<Resp
         return AppError::BadRequest("A user with this email or auth provider ID already exists".into()).to_response();
     }
 
+    let should_send_invite = payload.send_invite.unwrap_or(true);
+
     let insert_query = format!(
         "INSERT INTO users (auth_provider_id, email, display_name, role, bio, website, avatar_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING {}",
         USER_COLUMNS
@@ -148,7 +217,7 @@ pub async fn create_user(mut req: Request, ctx: RouteContext<()>) -> Result<Resp
     let created = statement
         .bind(&[
             auth_provider_id.into(),
-            opt_js(&Some(email)),
+            opt_js(&Some(email.clone())),
             opt_js(&display_name),
             role.into(),
             opt_js(&payload.bio),
@@ -158,9 +227,194 @@ pub async fn create_user(mut req: Request, ctx: RouteContext<()>) -> Result<Resp
         .first::<User>(None)
         .await?;
 
-    match created {
-        Some(user) => crate::utils::json_response(&user),
-        None => AppError::ServerError("Failed to create user".into()).to_response(),
+    let Some(user) = created else {
+        return AppError::ServerError("Failed to create user".into()).to_response();
+    };
+
+    let invite_email = if should_send_invite {
+        let settings = db::setting::get_settings_map(&db).await.unwrap_or_default();
+        let status = resolve_email_status(&ctx.env, &settings);
+
+        if status.enabled && status.configured && is_valid_email(&email) {
+            let req_origin = req.headers().get("Origin").ok().flatten();
+            let canonical_origin = crate::handlers::api::resolve_canonical_origin(&req, &ctx.env, &db)
+                .await
+                .ok();
+            let admin_sub = ctx
+                .env
+                .var("ADMIN_SUBDOMAIN")
+                .ok()
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "admin".to_string());
+            let is_dev = ctx
+                .env
+                .var("ENVIRONMENT")
+                .map(|v| v.to_string() == "dev")
+                .unwrap_or(false);
+
+            let admin_url = resolve_admin_url(
+                req_origin.as_deref(),
+                canonical_origin.as_deref(),
+                &admin_sub,
+                is_dev,
+            );
+            let site_title = settings
+                .get("site_title")
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Zygo CMS".to_string());
+
+            let outbound = build_invite_email(&InviteEmailParams {
+                recipient_email: email.clone(),
+                display_name: user.display_name.clone(),
+                role: user.role.clone(),
+                site_title,
+                admin_url,
+                invited_by: _user.display_name.clone().or_else(|| _user.email.clone()),
+            });
+
+            let outcome = send_outbound_email(&ctx.env, &settings, &outbound).await;
+            if !outcome.sent {
+                worker::console_error!(
+                    "create_user: invite email dispatch failed for user {}: {}",
+                    user.id,
+                    outcome.error.as_deref().unwrap_or("unknown error")
+                );
+            }
+            outcome
+        } else {
+            EmailDeliveryOutcome {
+                attempted: false,
+                sent: false,
+                transport: None,
+                message_id: None,
+                error: None,
+            }
+        }
+    } else {
+        EmailDeliveryOutcome {
+            attempted: false,
+            sent: false,
+            transport: None,
+            message_id: None,
+            error: None,
+        }
+    };
+
+    crate::utils::json_response(&CreateUserResponse { user, invite_email })
+}
+
+/// POST /api/admin/users/:id/resend-invite
+pub async fn resend_invite(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let _user = auth_required!(&req, ctx);
+    if _user.role != "admin" {
+        return AppError::Forbidden("Admin role required".into()).to_response();
+    }
+
+    let rate_key = format!("user:{}", _user.id);
+    if !crate::handlers::email::check_email_rate_limit(&rate_key) {
+        return AppError::TooManyRequests(
+            "Too many email requests. Please wait a few minutes before trying again.".into(),
+        )
+        .to_response();
+    }
+
+    let id = match ctx.param("id") {
+        Some(id) => id,
+        None => return AppError::BadRequest("Missing user id".into()).to_response(),
+    };
+
+    let db = ctx.env.d1("DB")?;
+    let find_query = format!("SELECT {} FROM users WHERE id = ?1", USER_COLUMNS);
+    let existing = db
+        .prepare(&find_query)
+        .bind(&[id.into()])?
+        .first::<User>(None)
+        .await?;
+
+    let target_user = match existing {
+        Some(u) if u.deleted_at.is_none() => u,
+        _ => return AppError::NotFound.to_response(),
+    };
+
+    let target_email = match target_user
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(e) if is_valid_email(e) => e.to_string(),
+        Some(_) => return AppError::BadRequest("User has an invalid email address".into()).to_response(),
+        None => return AppError::BadRequest("User does not have an email address".into()).to_response(),
+    };
+
+    let settings = db::setting::get_settings_map(&db).await.unwrap_or_default();
+    let status = resolve_email_status(&ctx.env, &settings);
+
+    if !status.configured {
+        return AppError::BadRequest(
+            "Email sender is not configured. Configure Cloudflare Email Service in Settings first."
+                .into(),
+        )
+        .to_response();
+    }
+
+    let req_origin = req.headers().get("Origin").ok().flatten();
+    let canonical_origin = crate::handlers::api::resolve_canonical_origin(&req, &ctx.env, &db)
+        .await
+        .ok();
+    let admin_sub = ctx
+        .env
+        .var("ADMIN_SUBDOMAIN")
+        .ok()
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "admin".to_string());
+    let is_dev = ctx
+        .env
+        .var("ENVIRONMENT")
+        .map(|v| v.to_string() == "dev")
+        .unwrap_or(false);
+
+    let admin_url = resolve_admin_url(
+        req_origin.as_deref(),
+        canonical_origin.as_deref(),
+        &admin_sub,
+        is_dev,
+    );
+    let site_title = settings
+        .get("site_title")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Zygo CMS".to_string());
+
+    let outbound = build_invite_email(&InviteEmailParams {
+        recipient_email: target_email.clone(),
+        display_name: target_user.display_name.clone(),
+        role: target_user.role.clone(),
+        site_title,
+        admin_url,
+        invited_by: _user.display_name.clone().or_else(|| _user.email.clone()),
+    });
+
+    let outcome = send_outbound_email(&ctx.env, &settings, &outbound).await;
+
+    if outcome.sent {
+        crate::utils::json_response(&serde_json::json!({
+            "success": true,
+            "user_id": target_user.id,
+            "email": target_email,
+            "invite_email": outcome
+        }))
+    } else {
+        let err_msg = outcome
+            .error
+            .clone()
+            .unwrap_or_else(|| "Failed to send invite email".to_string());
+        Ok(Response::from_json(&serde_json::json!({
+            "error": err_msg,
+            "invite_email": outcome
+        }))?
+        .with_status(502))
     }
 }
 
@@ -324,5 +578,69 @@ mod tests {
             "admin"
         );
         assert!(resolve_and_validate_update_role(Some("moderator".to_string()), "author").is_err());
+    }
+
+    #[test]
+    fn test_resolve_admin_url() {
+        assert_eq!(
+            resolve_admin_url(
+                Some("https://admin.example.com"),
+                Some("https://www.example.com"),
+                "admin",
+                false
+            ),
+            "https://admin.example.com/admin"
+        );
+        assert_eq!(
+            resolve_admin_url(Some("http://localhost:5173"), None, "admin", true),
+            "http://localhost:5173/admin"
+        );
+        assert_eq!(
+            resolve_admin_url(None, Some("https://www.example.com"), "admin", false),
+            "https://admin.example.com/admin"
+        );
+        assert_eq!(
+            resolve_admin_url(None, Some("https://example.com"), "cms", false),
+            "https://cms.example.com/admin"
+        );
+        assert_eq!(
+            resolve_admin_url(None, Some("https://admin.example.com"), "admin", false),
+            "https://admin.example.com/admin"
+        );
+        assert_eq!(
+            resolve_admin_url(None, None, "admin", true),
+            "http://localhost:5173/admin"
+        );
+        assert_eq!(
+            resolve_admin_url(None, None, "admin", false),
+            "/admin"
+        );
+    }
+
+    #[test]
+    fn test_create_user_response_flattens_user_fields() {
+        let resp = CreateUserResponse {
+            user: User {
+                id: 7,
+                email: Some("new@example.com".to_string()),
+                display_name: Some("New User".to_string()),
+                role: "editor".to_string(),
+                ..Default::default()
+            },
+            invite_email: EmailDeliveryOutcome {
+                attempted: true,
+                sent: true,
+                transport: Some("binding".to_string()),
+                message_id: Some("msg_1".to_string()),
+                error: None,
+            },
+        };
+        let json_val = serde_json::to_value(&resp).unwrap();
+        assert_eq!(json_val["id"], 7);
+        assert_eq!(json_val["email"], "new@example.com");
+        assert_eq!(json_val["role"], "editor");
+        assert_eq!(json_val["invite_email"]["attempted"], true);
+        assert_eq!(json_val["invite_email"]["sent"], true);
+        assert_eq!(json_val["invite_email"]["transport"], "binding");
     }
 }
