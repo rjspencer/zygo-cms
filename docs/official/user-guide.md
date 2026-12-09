@@ -14,7 +14,8 @@ Zygo CMS pairs the speed of modern edge hosting with an intuitive, distraction-f
 4. [The Editorial & Review Workflow](#4-the-editorial--review-workflow)
 5. [Scheduling Content for Automated Publication](#5-scheduling-content-for-automated-publication)
 6. [Media Library & Asset Management](#6-media-library--asset-management)
-7. [Helpful Reference & Next Steps](#7-helpful-reference--next-steps)
+7. [Transactional Email, User Invitations & Form Alerts](#7-transactional-email-user-invitations--form-alerts)
+8. [Helpful Reference & Next Steps](#8-helpful-reference--next-steps)
 
 ---
 
@@ -493,7 +494,58 @@ Descriptive alternative text (alt text) is essential for readers using screen re
 
 ---
 
-## 7. Helpful Reference & Next Steps
+## 7. Transactional Email, User Invitations & Form Alerts
+
+Zygo CMS connects directly to **Cloudflare Email Service** so administrators can automate team onboarding invitations and receive instant contact form notifications without adding third-party email SaaS accounts.
+
+### Setting Up an Email Sender
+
+Before enabling emails in Zygo CMS, make sure your domain is onboarded in **Cloudflare Dashboard → Email Service → Email Sending**.
+
+> [!IMPORTANT]
+> Sending emails to arbitrary recipients requires a **Cloudflare Workers Paid** plan. On the Cloudflare Free plan, delivery is limited to verified destination addresses in your account. For full worker binding (`[[send_email]]`) and `wrangler secret` instructions, see the [Deployment Guide](/docs/deployment#5-connecting-an-email-sender-cloudflare-email-service).
+
+As an **Admin**, open **Settings (`/settings`)** and locate the **Email Sender** card:
+
+1. **Check the Transport Status Badge**:
+   - **Binding Active**: Native `[[send_email]]` Workers binding detected and enabled.
+   - **API Active**: Cloudflare Email Sending REST API configured and enabled.
+   - **Ready (Disabled)**: Transport and sender address are configured, but **Enable Transactional Emails** is currently off.
+   - **Unconfigured**: Add a `[[send_email]]` binding in `wrangler.toml` or supply your **Cloudflare Account ID** and **Cloudflare Email API Token** (`Account → Email Sending: Edit`) in the card.
+2. **Configure Sender Details**:
+   - **Enable Transactional Emails**: Master toggle for automated user invitations and contact form alerts.
+   - **From Email Address**: Verified sender address on your onboarded domain (e.g., `noreply@example.com`).
+   - **From Display Name**: Optional friendly name shown in recipients' inboxes (defaults to your Site Title).
+   - **Cloudflare Account ID & API Token** *(REST API option)*: Only required if you are not using the native `[[send_email]]` Workers binding or Wrangler secrets (`CF_ACCOUNT_ID` / `EMAIL_API_KEY`).
+3. **Save Settings** to persist your configuration.
+
+### Sending a Test Email
+
+Inside the **Email Sender** card, use the **Test Email** section to verify your setup before inviting users:
+
+1. Enter an address in **Test Recipient Email** (or leave it blank to send the test message to your currently signed-in admin email).
+2. Click **Send Test Email**.
+3. A green confirmation banner displays the recipient and active transport (`binding` or `rest_api`), or an error banner highlights any configuration issue.
+
+### Automated User Invitations & Resend Invite
+
+When an **Admin** invites a new Author, Editor, or Admin from **Users (`/users`)**:
+
+- **Automatic Delivery**: If transactional emails are enabled, Zygo CMS automatically sends a branded HTML and plain-text onboarding email containing the user's assigned role and a direct link to the Admin Dashboard.
+- **Copyable Fallback Template**: After creating a user, the confirmation modal shows the delivery outcome (sent, failed with error details, or not configured) and always retains a one-click **Copy** invitation template so you can share onboarding instructions manually at any time.
+- **Resend Invite**: Need to nudge a teammate or retry after configuring your email sender? Click the **Resend Invite** mail button on any user's row in the Users table to dispatch a fresh onboarding email immediately.
+
+### Contact Form Email Notifications
+
+To receive instant inbox alerts whenever a visitor submits a public Contact Form (`contact-form` section):
+
+1. Open **Settings → Email Sender** and enable both **Enable Transactional Emails** and **Contact Form Email Alerts**.
+2. Enter one or more comma-separated addresses in **Notification Recipient Email(s)** (e.g., `hello@example.com, support@example.com`) and save.
+3. New submissions are always saved to **Submissions (`/submissions`)** first and then emailed with `Reply-To` automatically set to the visitor's email address—so you can reply straight from your inbox without risking lost submissions if an upstream email error occurs.
+
+---
+
+## 8. Helpful Reference & Next Steps
 
 Congratulations! You now have a complete understanding of how to author, review, schedule, and publish content with Zygo CMS.
 
