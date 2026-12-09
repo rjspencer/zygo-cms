@@ -7,6 +7,15 @@ use std::collections::HashMap;
 use worker::wasm_bindgen::JsValue;
 use worker::{D1Database, Result};
 
+pub const SECRET_SETTING_KEYS: &[&str] = &["email_api_key", "turnstile_secret_key"];
+
+/// Strips secret credential keys from a settings map before exporting a site backup.
+pub fn strip_secret_settings(settings: &mut HashMap<String, String>) {
+    for key in SECRET_SETTING_KEYS {
+        settings.remove(*key);
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct TimeRow {
     exported_at: String,
@@ -34,6 +43,7 @@ pub async fn export_site_backup(db: &D1Database) -> Result<ZygoBackupPayload> {
     for s in settings_rows {
         settings_map.insert(s.key, s.value);
     }
+    strip_secret_settings(&mut settings_map);
 
     // 3. Menus (explicit columns)
     let menu_rows = db
@@ -381,4 +391,40 @@ pub async fn import_site_backup(
         redirects: payload.redirects.len(),
         media: payload.media_manifest.len(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_strip_secret_settings_removes_sensitive_keys() {
+        let mut settings = HashMap::new();
+        settings.insert("site_title".to_string(), "My Site".to_string());
+        settings.insert("email_enabled".to_string(), "true".to_string());
+        settings.insert("email_from_address".to_string(), "noreply@example.com".to_string());
+        settings.insert("email_cf_account_id".to_string(), "acct-123".to_string());
+        settings.insert("email_api_key".to_string(), "cf-super-secret-token".to_string());
+        settings.insert("turnstile_site_key".to_string(), "0x4AAAAAAA-site".to_string());
+        settings.insert("turnstile_secret_key".to_string(), "0x4AAAAAAA-secret".to_string());
+
+        strip_secret_settings(&mut settings);
+
+        assert!(!settings.contains_key("email_api_key"));
+        assert!(!settings.contains_key("turnstile_secret_key"));
+        assert_eq!(settings.get("site_title").map(String::as_str), Some("My Site"));
+        assert_eq!(settings.get("email_enabled").map(String::as_str), Some("true"));
+        assert_eq!(
+            settings.get("email_from_address").map(String::as_str),
+            Some("noreply@example.com")
+        );
+        assert_eq!(
+            settings.get("email_cf_account_id").map(String::as_str),
+            Some("acct-123")
+        );
+        assert_eq!(
+            settings.get("turnstile_site_key").map(String::as_str),
+            Some("0x4AAAAAAA-site")
+        );
+    }
 }
