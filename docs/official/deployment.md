@@ -114,6 +114,66 @@ pnpm run deploy:ui       # packages/admin-ui
 > [!TIP]
 > For instructions on upgrading existing deployments, running zero-downtime database migrations, and disaster recovery procedures, see the [Upgrade Guide](/docs/upgrades).
 
+## 5. Connecting an Email Sender (Cloudflare Email Service)
+
+Zygo CMS integrates natively with **Cloudflare Email Service** to deliver transactional emails—automated user onboarding invitations and public contact form alerts—with zero third-party SaaS dependencies.
+
+### Step 1: Onboard Your Domain in Cloudflare
+
+1. Open the **Cloudflare Dashboard** and navigate to **Email Service → Email Sending**.
+2. Onboard your sending domain (e.g., `example.com`) and allow Cloudflare to configure the required SPF, DKIM, and DMARC DNS records.
+
+> [!IMPORTANT]
+> Sending transactional emails to arbitrary external recipients requires a **Cloudflare Workers Paid** plan. On the Cloudflare Free plan, outbound delivery is limited to verified destination addresses configured in your Cloudflare account.
+
+### Step 2: Choose a Transport Method
+
+Zygo CMS supports two Cloudflare Email Service transports. If both are configured, the native Workers binding takes priority automatically.
+
+#### Option 1: Native Workers Binding (Recommended, Zero Secrets)
+
+Add the `[[send_email]]` binding (`name = "EMAIL"`) to **both** `packages/admin-api-worker/wrangler.toml` (powers user invites and test emails) and `packages/public-worker/wrangler.toml` (powers public contact form submission alerts):
+
+```toml
+[[send_email]]
+name = "EMAIL"
+```
+
+Then redeploy both workers:
+
+```bash
+pnpm run deploy:api
+pnpm run deploy:public
+```
+
+Once deployed, the Admin UI **Settings → Email Sender** card automatically detects the binding and displays a **Binding Active** status badge (once enabled with a valid From address).
+
+#### Option 2: Cloudflare Email Sending REST API (Account ID + API Token)
+
+If you prefer not to bind `[[send_email]]` in `wrangler.toml`, Zygo CMS can send via the Cloudflare Email Sending REST API (`POST /accounts/{account_id}/email/sending/send`):
+
+1. In the Cloudflare Dashboard, create a Custom API Token with the **Account → Email Sending: Edit** permission.
+2. Provide your **Cloudflare Account ID** and **API Token** using either method:
+   - **Admin UI (Fastest)**: Enter them in **Settings → Email Sender** under **Cloudflare Account ID** and **Cloudflare Email API Token**, then save settings.
+   - **Wrangler Secrets (Infrastructure-managed)**: Set `EMAIL_API_KEY` and `CF_ACCOUNT_ID` as secrets/vars on both workers:
+     ```bash
+     npx wrangler secret put EMAIL_API_KEY -c packages/admin-api-worker/wrangler.toml
+     npx wrangler secret put CF_ACCOUNT_ID -c packages/admin-api-worker/wrangler.toml
+     npx wrangler secret put EMAIL_API_KEY -c packages/public-worker/wrangler.toml
+     npx wrangler secret put CF_ACCOUNT_ID -c packages/public-worker/wrangler.toml
+     ```
+
+> [!NOTE]
+> API tokens saved via Admin UI settings are masked in API responses (`••••••••`), protected against accidental overwrites when updating unrelated settings, and automatically stripped from site backup exports.
+
+### Step 3: Set Sender Identity & Verify Delivery
+
+1. Open **Settings → Email Sender** in the Admin UI.
+2. Set **From Email Address** to an address on your onboarded domain (e.g., `noreply@example.com`) and optionally configure **From Display Name**.
+3. Toggle **Enable Transactional Emails** on and save your settings.
+4. Use the **Send Test Email** action in the card to confirm end-to-end delivery.
+5. *(Optional)* Toggle **Contact Form Email Alerts** and enter one or more comma-separated recipient addresses to receive email notifications when visitors submit contact forms.
+
 ## Cache Invalidation Architecture
 
 Zygo CMS leverages aggressive edge caching. When you edit content in the Admin UI, the `admin-api-worker` automatically issues internal purge requests to Cloudflare's Cache API. This ensures your users always see the fastest possible response times without viewing stale content. Whenever content is created, updated, or deleted, `cache::purge_urls` is invoked to clear the affected canonical URL, the homepage, RSS feed, and Sitemap.

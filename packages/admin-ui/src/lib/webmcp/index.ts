@@ -10,3 +10,4 @@ export * from './layoutTemplateTools';
 export * from './submissionTools';
 export * from './backupTools';
 export * from './userTools';
+export * from './emailTools';

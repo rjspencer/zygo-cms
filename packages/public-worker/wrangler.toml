@@ -21,6 +21,12 @@ migrations_dir = "../../migrations"
 binding = "MEDIA"
 bucket_name = "zygo-cms-media"
 
+# Optional: Native Cloudflare Email Service binding for contact form submission alerts.
+# Uncomment after onboarding your domain to Cloudflare Email Sending, then enable
+# transactional emails and contact form alerts in Admin Settings.
+# [[send_email]]
+# name = "EMAIL"
+
 [vars]
 EDGE_TTL_SECONDS = "86400"
 ADMIN_SUBDOMAIN = "admin"

@@ -38,7 +38,7 @@ const SettingsWithRouter = () => {
 describe('Settings component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    (apiFetch as any).mockImplementation(async (url: string) => {
+    (apiFetch as any).mockImplementation(async (url: string, options?: any) => {
       if (url.includes('/api/cloudflare/ai-crawl')) {
         return {
           ok: true,
@@ -49,6 +49,37 @@ describe('Settings component', () => {
             ai_search: 'disabled',
             ai_training: 'disabled',
             ai_user: 'disabled',
+          }),
+        };
+      }
+      if (url.includes('/api/admin/email/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            enabled: false,
+            configured: false,
+            transport: 'none',
+            has_binding: false,
+            has_api_key: false,
+            api_key_source: 'none',
+            has_account_id: false,
+            account_id_source: 'none',
+            from_address: '',
+            from_name: '',
+            notify_submissions: false,
+            notify_to: '',
+          }),
+        };
+      }
+      if (url.includes('/api/admin/email/test') && options?.method === 'POST') {
+        const body = JSON.parse(options?.body || '{}');
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            to: body.to || 'admin@example.com',
+            transport: 'binding',
+            message_id: 'msg-test-default',
           }),
         };
       }
@@ -157,26 +188,27 @@ describe('Settings component', () => {
 
     await screen.findByRole('button', { name: /saved!/i });
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        settings: {
-          site_title: 'New Title',
-          canonical_origin: 'https://test.example.com',
-          description: 'Test Description',
-          analytics_enabled: 'false',
-          analytics_site_tag: '',
-          docs_mode_enabled: 'false',
-          docs_path: '/docs',
-          site_logo: '',
-          site_logo_dark: '',
-          site_favicon: '',
-          default_og_image: '',
-          footer_text: '',
-        },
-      }),
-    });
+    const postCall = (apiFetch as any).mock.calls.find(
+      ([url, init]: [string, any]) => url === '/api/settings' && init?.method === 'POST'
+    );
+    expect(postCall).toBeDefined();
+    expect(postCall[1].headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(postCall[1].body).settings).toEqual(
+      expect.objectContaining({
+        site_title: 'New Title',
+        canonical_origin: 'https://test.example.com',
+        description: 'Test Description',
+        analytics_enabled: 'false',
+        analytics_site_tag: '',
+        docs_mode_enabled: 'false',
+        docs_path: '/docs',
+        site_logo: '',
+        site_logo_dark: '',
+        site_favicon: '',
+        default_og_image: '',
+        footer_text: '',
+      })
+    );
   });
 
   it('displays user-facing error message when saving fails', async () => {
@@ -196,6 +228,25 @@ describe('Settings component', () => {
         return {
           ok: true,
           json: async () => ({ configured: false }),
+        };
+      }
+      if (url.includes('/api/admin/email/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            enabled: false,
+            configured: false,
+            transport: 'none',
+            has_binding: false,
+            has_api_key: false,
+            api_key_source: 'none',
+            has_account_id: false,
+            account_id_source: 'none',
+            from_address: '',
+            from_name: '',
+            notify_submissions: false,
+            notify_to: '',
+          }),
         };
       }
       return {
@@ -495,6 +546,25 @@ describe('Settings component', () => {
           }),
         };
       }
+      if (url.includes('/api/admin/email/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            enabled: false,
+            configured: false,
+            transport: 'none',
+            has_binding: false,
+            has_api_key: false,
+            api_key_source: 'none',
+            has_account_id: false,
+            account_id_source: 'none',
+            from_address: '',
+            from_name: '',
+            notify_submissions: false,
+            notify_to: '',
+          }),
+        };
+      }
       return {
         ok: true,
         json: async () => ({
@@ -536,6 +606,25 @@ describe('Settings component', () => {
             ai_search: 'disabled',
             ai_training: 'disabled',
             ai_user: 'disabled',
+          }),
+        };
+      }
+      if (url.includes('/api/admin/email/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            enabled: false,
+            configured: false,
+            transport: 'none',
+            has_binding: false,
+            has_api_key: false,
+            api_key_source: 'none',
+            has_account_id: false,
+            account_id_source: 'none',
+            from_address: '',
+            from_name: '',
+            notify_submissions: false,
+            notify_to: '',
           }),
         };
       }
@@ -623,25 +712,250 @@ describe('Settings component', () => {
 
     await screen.findByRole('button', { name: /saved!/i });
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        settings: {
+    const postCall = (apiFetch as any).mock.calls.find(
+      ([url, init]: [string, any]) => url === '/api/settings' && init?.method === 'POST'
+    );
+    expect(postCall).toBeDefined();
+    expect(postCall[1].headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(postCall[1].body).settings).toEqual(
+      expect.objectContaining({
+        site_title: 'Test Title',
+        canonical_origin: 'https://test.example.com',
+        description: 'Test Description',
+        analytics_enabled: 'true',
+        analytics_site_tag: 'updated-tag-456',
+        docs_mode_enabled: 'false',
+        docs_path: '/docs',
+        site_logo: '',
+        site_logo_dark: '',
+        site_favicon: '',
+        default_og_image: '',
+        footer_text: '',
+      })
+    );
+  });
+
+  it('loads and renders email sender settings and status from /api/admin/email/status', async () => {
+    (apiFetch as any).mockImplementation(async (url: string) => {
+      if (url.includes('/api/cloudflare/ai-crawl')) {
+        return {
+          ok: true,
+          json: async () => ({ configured: false }),
+        };
+      }
+      if (url.includes('/api/admin/email/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            enabled: true,
+            configured: true,
+            transport: 'binding',
+            has_binding: true,
+            has_api_key: false,
+            api_key_source: 'none',
+            has_account_id: false,
+            account_id_source: 'none',
+            from_address: 'noreply@example.com',
+            from_name: 'Zygo CMS',
+            notify_submissions: true,
+            notify_to: 'alerts@example.com',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
           site_title: 'Test Title',
           canonical_origin: 'https://test.example.com',
           description: 'Test Description',
-          analytics_enabled: 'true',
-          analytics_site_tag: 'updated-tag-456',
-          docs_mode_enabled: 'false',
-          docs_path: '/docs',
-          site_logo: '',
-          site_logo_dark: '',
-          site_favicon: '',
-          default_og_image: '',
-          footer_text: '',
-        },
-      }),
+          email_enabled: 'true',
+          email_from_address: 'noreply@example.com',
+          email_from_name: 'Zygo CMS',
+          email_notify_submissions: 'true',
+          email_notify_to: 'alerts@example.com',
+        }),
+      };
     });
+
+    const queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <SettingsWithRouter />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    const badge = await screen.findByTestId('email-status-badge');
+    expect(badge.textContent).toBe('Binding Active');
+
+    const fromAddressInput = (await screen.findByDisplayValue('noreply@example.com')) as HTMLInputElement;
+    expect(fromAddressInput.getAttribute('id')).toBe('settings-email-from-address');
+    expect((screen.getByLabelText(/From Display Name/i) as HTMLInputElement).value).toBe('Zygo CMS');
+    expect(
+      screen.getByRole('switch', { name: /Enable Transactional Emails/i }).getAttribute('aria-checked')
+    ).toBe('true');
+    expect(
+      screen.getByRole('switch', { name: /Contact Form Email Alerts/i }).getAttribute('aria-checked')
+    ).toBe('true');
+    expect((screen.getByLabelText(/Notification Recipient Email/i) as HTMLInputElement).value).toBe(
+      'alerts@example.com'
+    );
+  });
+
+  it('saves email sender settings in POST /api/settings', async () => {
+    const user = userEvent.setup();
+    const queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <SettingsWithRouter />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    await screen.findByDisplayValue('Test Title');
+
+    const enabledSwitch = screen.getByRole('switch', { name: /Enable Transactional Emails/i });
+    await user.click(enabledSwitch);
+
+    const fromAddressInput = screen.getByLabelText(/From Email Address/i);
+    await user.type(fromAddressInput, 'sender@example.com');
+
+    const fromNameInput = screen.getByLabelText(/From Display Name/i);
+    await user.type(fromNameInput, 'Example Sender');
+
+    const accountIdInput = screen.getByLabelText(/Cloudflare Account ID/i);
+    await user.type(accountIdInput, 'cf-account-777');
+
+    const apiKeyInput = screen.getByLabelText(/Cloudflare Email API Token/i);
+    await user.type(apiKeyInput, 'cf-secret-token-777');
+
+    const notifySwitch = screen.getByRole('switch', { name: /Contact Form Email Alerts/i });
+    await user.click(notifySwitch);
+
+    const notifyToInput = screen.getByLabelText(/Notification Recipient Email/i);
+    await user.type(notifyToInput, 'inbox@example.com');
+
+    const saveButton = screen.getByRole('button', { name: /save settings/i });
+    expect(saveButton.hasAttribute('disabled')).toBe(false);
+    await user.click(saveButton);
+
+    await screen.findByRole('button', { name: /saved!/i });
+
+    const postCall = (apiFetch as any).mock.calls.find(
+      ([url, init]: [string, any]) => url === '/api/settings' && init?.method === 'POST'
+    );
+    expect(postCall).toBeDefined();
+    expect(JSON.parse(postCall[1].body).settings).toEqual(
+      expect.objectContaining({
+        email_enabled: 'true',
+        email_from_address: 'sender@example.com',
+        email_from_name: 'Example Sender',
+        email_cf_account_id: 'cf-account-777',
+        email_api_key: 'cf-secret-token-777',
+        email_notify_submissions: 'true',
+        email_notify_to: 'inbox@example.com',
+      })
+    );
+  });
+
+  it('triggers POST /api/admin/email/test and displays success and error feedback', async () => {
+    const user = userEvent.setup();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let shouldFailTest = false;
+
+    (apiFetch as any).mockImplementation(async (url: string, options?: any) => {
+      if (url.includes('/api/cloudflare/ai-crawl')) {
+        return { ok: true, json: async () => ({ configured: false }) };
+      }
+      if (url.includes('/api/admin/email/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            enabled: true,
+            configured: true,
+            transport: 'binding',
+            has_binding: true,
+            has_api_key: false,
+            api_key_source: 'none',
+            has_account_id: false,
+            account_id_source: 'none',
+            from_address: 'noreply@example.com',
+            from_name: 'Zygo CMS',
+            notify_submissions: false,
+            notify_to: '',
+          }),
+        };
+      }
+      if (url.includes('/api/admin/email/test') && options?.method === 'POST') {
+        if (shouldFailTest) {
+          return {
+            ok: false,
+            status: 502,
+            json: async () => ({ error: 'Cloudflare Email Service rejected sender' }),
+          };
+        }
+        const body = JSON.parse(options?.body || '{}');
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            to: body.to || 'admin@example.com',
+            transport: 'binding',
+            message_id: 'msg-integration-42',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          site_title: 'Test Title',
+          canonical_origin: 'https://test.example.com',
+          description: 'Test Description',
+          email_enabled: 'true',
+          email_from_address: 'noreply@example.com',
+        }),
+      };
+    });
+
+    const queryClient = createTestQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Theme>
+          <SettingsWithRouter />
+        </Theme>
+      </QueryClientProvider>
+    );
+
+    await screen.findByDisplayValue('Test Title');
+
+    const recipientInput = screen.getByLabelText(/Test Recipient Email/i);
+    await user.type(recipientInput, 'verify@example.com');
+
+    const sendTestBtn = screen.getByTestId('send-test-email-btn');
+    await user.click(sendTestBtn);
+
+    const successBanner = await screen.findByTestId('email-test-success');
+    expect(successBanner.getAttribute('role')).toBe('status');
+    expect(successBanner.textContent).toContain('verify@example.com');
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/api/admin/email/test',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ to: 'verify@example.com' }),
+      })
+    );
+
+    // Trigger failure state
+    shouldFailTest = true;
+    await user.click(sendTestBtn);
+
+    const errorBanner = await screen.findByTestId('email-test-error');
+    expect(errorBanner.getAttribute('role')).toBe('alert');
+    expect(errorBanner.textContent).toContain('Cloudflare Email Service rejected sender');
+
+    consoleErrorSpy.mockRestore();
   });
 });

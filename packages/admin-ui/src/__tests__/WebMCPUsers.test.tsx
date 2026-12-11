@@ -66,7 +66,13 @@ describe('WebMCP User & Role Management Tools (createGlobalUserTools)', () => {
     const names = tools.map((t) => t.name);
 
     expect(names).toEqual(
-      expect.arrayContaining(['list_users', 'create_user', 'update_user', 'delete_user'])
+      expect.arrayContaining([
+        'list_users',
+        'create_user',
+        'update_user',
+        'delete_user',
+        'resend_user_invite',
+      ])
     );
 
     expect(VALID_USER_ROLES).toEqual(['admin', 'editor', 'author']);
@@ -79,6 +85,7 @@ describe('WebMCP User & Role Management Tools (createGlobalUserTools)', () => {
     expect(createTool?.inputSchema.required).toEqual(['email']);
     expect(createTool?.inputSchema.additionalProperties).toBe(false);
     expect((createTool?.inputSchema.properties?.role as any)?.enum).toEqual(['admin', 'editor', 'author']);
+    expect((createTool?.inputSchema.properties?.send_invite as any)?.type).toBe('boolean');
 
     const updateTool = registry.getTool('update_user');
     expect(updateTool?.inputSchema.required).toEqual(['id']);
@@ -88,6 +95,11 @@ describe('WebMCP User & Role Management Tools (createGlobalUserTools)', () => {
     const deleteTool = registry.getTool('delete_user');
     expect(deleteTool?.inputSchema.required).toEqual(['id']);
     expect(deleteTool?.inputSchema.additionalProperties).toBe(false);
+
+    const resendTool = registry.getTool('resend_user_invite');
+    expect(resendTool?.inputSchema.required).toEqual(['id']);
+    expect(resendTool?.inputSchema.additionalProperties).toBe(false);
+    expect((resendTool?.inputSchema.properties?.id as any)?.type).toBe('number');
   });
 
   describe('list_users', () => {
@@ -194,6 +206,84 @@ describe('WebMCP User & Role Management Tools (createGlobalUserTools)', () => {
       expect(badRole.isError).toBe(true);
       expect(apiFetchSpy).not.toHaveBeenCalled();
     });
+
+    it('passes send_invite: false when caller opts out of automated invite email', async () => {
+      const createdUser = {
+        id: 7,
+        email: 'silent@example.com',
+        display_name: 'Silent User',
+        role: 'author',
+        invite_email: { attempted: false, sent: false },
+      };
+      apiFetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify(createdUser), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      const res = await registry.callTool('create_user', {
+        email: 'silent@example.com',
+        display_name: 'Silent User',
+        role: 'author',
+        send_invite: false,
+      });
+
+      expect(res.isError).toBeFalsy();
+      expect(res.toolResult).toEqual(createdUser);
+      const [url, init] = apiFetchSpy.mock.calls[0];
+      expect(url).toBe('/api/admin/users');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({
+        email: 'silent@example.com',
+        display_name: 'Silent User',
+        role: 'author',
+        send_invite: false,
+      });
+    });
+
+    it('passes send_invite: true and returns invite_email delivery outcome', async () => {
+      const createdUser = {
+        id: 8,
+        email: 'invited@example.com',
+        display_name: 'Invited User',
+        role: 'editor',
+        invite_email: {
+          attempted: true,
+          sent: true,
+          transport: 'binding',
+          message_id: 'msg-invite-8',
+        },
+      };
+      apiFetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify(createdUser), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      const res = await registry.callTool('create_user', {
+        email: 'invited@example.com',
+        display_name: 'Invited User',
+        role: 'editor',
+        send_invite: true,
+      });
+
+      expect(res.isError).toBeFalsy();
+      expect((res.toolResult as any).invite_email).toEqual({
+        attempted: true,
+        sent: true,
+        transport: 'binding',
+        message_id: 'msg-invite-8',
+      });
+      const [, init] = apiFetchSpy.mock.calls[0];
+      expect(JSON.parse(init.body)).toEqual({
+        email: 'invited@example.com',
+        display_name: 'Invited User',
+        role: 'editor',
+        send_invite: true,
+      });
+    });
   });
 
   describe('update_user', () => {
@@ -259,11 +349,62 @@ describe('WebMCP User & Role Management Tools (createGlobalUserTools)', () => {
     it('surfaces HTTP errors gracefully', async () => {
       apiFetchSpy.mockResolvedValueOnce(new Response('Cannot delete yourself', { status: 400 }));
       const tools = createGlobalUserTools();
-      expect(tools).toHaveLength(4);
+      expect(tools).toHaveLength(5);
 
       const res = await registry.callTool('delete_user', { id: 1 });
       expect(res.isError).toBe(true);
       expect(res.content[0].text).toContain('Cannot delete yourself');
+    });
+  });
+
+  describe('resend_user_invite', () => {
+    it('resends an invitation email via POST /api/admin/users/:id/resend-invite', async () => {
+      const resendResponse = {
+        success: true,
+        user_id: 2,
+        email: 'editor@example.com',
+        invite_email: {
+          attempted: true,
+          sent: true,
+          transport: 'binding',
+          message_id: 'msg-resend-2',
+        },
+      };
+      apiFetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify(resendResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      const res = await registry.callTool('resend_user_invite', { id: 2 });
+      expect(res.isError).toBeFalsy();
+      expect(res.toolResult).toEqual(resendResponse);
+
+      const [url, init] = apiFetchSpy.mock.calls[0];
+      expect(url).toBe('/api/admin/users/2/resend-invite');
+      expect(init.method).toBe('POST');
+    });
+
+    it('rejects invalid user IDs without calling the API', async () => {
+      expect((await registry.callTool('resend_user_invite', { id: 0 })).isError).toBe(true);
+      expect((await registry.callTool('resend_user_invite', { id: -5 })).isError).toBe(true);
+      expect((await registry.callTool('resend_user_invite', { id: 'abc' as any })).isError).toBe(true);
+      expect((await registry.callTool('resend_user_invite', {})).isError).toBe(true);
+      expect(apiFetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('surfaces API errors when resending an invite fails', async () => {
+      apiFetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Email service is not configured' }), {
+          status: 400,
+          statusText: 'Bad Request',
+        })
+      );
+
+      const res = await registry.callTool('resend_user_invite', { id: 2 });
+      expect(res.isError).toBe(true);
+      expect(res.content[0].text).toContain('Email service is not configured');
     });
   });
 });

@@ -50,6 +50,28 @@ describe('Users Page Component', () => {
           });
         }
 
+        // POST /api/admin/users/:id/resend-invite
+        if (url.includes('/resend-invite') && method === 'POST') {
+          const idMatch = url.match(/\/api\/admin\/users\/(\d+)\/resend-invite/);
+          const userId = idMatch ? Number(idMatch[1]) : 0;
+          const target = mockUsers.find((u) => u.id === userId);
+          return Promise.resolve({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                success: true,
+                user_id: userId,
+                email: target?.email || '',
+                invite_email: {
+                  attempted: true,
+                  sent: true,
+                  transport: 'binding',
+                  message_id: 'msg-resend-default',
+                },
+              }),
+          });
+        }
+
         // POST /api/admin/users
         if (url.includes('/api/admin/users') && method === 'POST') {
           const body = JSON.parse(options.body || '{}');
@@ -540,5 +562,197 @@ describe('Users Page Component', () => {
         })
       );
     });
+  });
+
+  it('displays invite-email-sent-callout and keeps copyable template when invite email is auto-sent', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string, options: any = {}) => {
+        const method = options.method || 'GET';
+        if (url.includes('/api/admin/users') && method === 'GET') {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve([...mockUsers]),
+          });
+        }
+        if (url.includes('/api/admin/users') && method === 'POST') {
+          const body = JSON.parse(options.body || '{}');
+          const createdUser = {
+            id: 4,
+            auth_provider_id: 'cf-access-4',
+            email: body.email,
+            display_name: body.display_name || null,
+            role: body.role || 'author',
+            bio: null,
+            website: null,
+            avatar_url: null,
+            created_at: '2026-10-05 12:00:00',
+            updated_at: '2026-10-05 12:00:00',
+            deleted_at: null,
+            invite_email: {
+              attempted: true,
+              sent: true,
+              transport: 'binding',
+              message_id: 'msg-123',
+            },
+          };
+          mockUsers.push(createdUser);
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(createdUser),
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      })
+    );
+
+    const user = userEvent.setup();
+    renderUsersPage();
+    await screen.findByText('Alice Admin');
+
+    await user.click(screen.getByRole('button', { name: /invite user/i }));
+    await user.type(screen.getByLabelText(/Email Address/i), 'dana@zygodactyl.io');
+    await user.type(screen.getByLabelText('Display Name'), 'Dana Writer');
+    await user.click(screen.getByRole('button', { name: 'Invite User' }));
+
+    const sentCallout = await screen.findByTestId('invite-email-sent-callout');
+    expect(sentCallout.getAttribute('role')).toBe('status');
+    expect(sentCallout.textContent).toContain('dana@zygodactyl.io');
+    expect(screen.queryByTestId('invite-email-failed-callout')).toBeNull();
+
+    // Copyable backup template remains available
+    const templateArea = screen.getByLabelText('Invitation Email Template') as HTMLTextAreaElement;
+    expect(templateArea.value).toContain('dana@zygodactyl.io');
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('displays invite-email-failed-callout with error and fallback template when invite delivery fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string, options: any = {}) => {
+        const method = options.method || 'GET';
+        if (url.includes('/api/admin/users') && method === 'GET') {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve([...mockUsers]),
+          });
+        }
+        if (url.includes('/api/admin/users') && method === 'POST') {
+          const body = JSON.parse(options.body || '{}');
+          const createdUser = {
+            id: 5,
+            auth_provider_id: 'cf-access-5',
+            email: body.email,
+            display_name: body.display_name || null,
+            role: body.role || 'author',
+            bio: null,
+            website: null,
+            avatar_url: null,
+            created_at: '2026-10-05 12:30:00',
+            updated_at: '2026-10-05 12:30:00',
+            deleted_at: null,
+            invite_email: {
+              attempted: true,
+              sent: false,
+              error: 'Domain not verified',
+            },
+          };
+          mockUsers.push(createdUser);
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve(createdUser),
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      })
+    );
+
+    const user = userEvent.setup();
+    renderUsersPage();
+    await screen.findByText('Alice Admin');
+
+    await user.click(screen.getByRole('button', { name: /invite user/i }));
+    await user.type(screen.getByLabelText(/Email Address/i), 'evan@zygodactyl.io');
+    await user.type(screen.getByLabelText('Display Name'), 'Evan Contributor');
+    await user.click(screen.getByRole('button', { name: 'Invite User' }));
+
+    const failedCallout = await screen.findByTestId('invite-email-failed-callout');
+    expect(failedCallout.getAttribute('role')).toBe('alert');
+    expect(failedCallout.textContent).toContain('Domain not verified');
+    expect(screen.queryByTestId('invite-email-sent-callout')).toBeNull();
+
+    // Fallback copyable template is available
+    const templateArea = screen.getByLabelText('Invitation Email Template') as HTMLTextAreaElement;
+    expect(templateArea.value).toContain('evan@zygodactyl.io');
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('calls POST /api/admin/users/:id/resend-invite and shows success banner on row resend click', async () => {
+    const user = userEvent.setup();
+    renderUsersPage();
+
+    await screen.findByText('Bob Author');
+
+    const resendBtn = screen.getByRole('button', { name: 'Resend invite to Bob Author' });
+    expect(resendBtn.getAttribute('data-testid')).toBe('resend-invite-btn-2');
+    await user.click(resendBtn);
+
+    const successBanner = await screen.findByTestId('resend-invite-success');
+    expect(successBanner.getAttribute('role')).toBe('status');
+    expect(successBanner.textContent).toContain('bob@zygodactyl.io');
+    expect(screen.queryByTestId('resend-invite-error')).toBeNull();
+
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/admin/users/2/resend-invite'),
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('displays resend-invite-error banner with role="alert" when resending an invite fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string, options: any = {}) => {
+        const method = options.method || 'GET';
+        if (url.includes('/api/admin/users/2/resend-invite') && method === 'POST') {
+          return Promise.resolve({
+            ok: false,
+            status: 502,
+            json: () => Promise.resolve({ error: 'Email sender is not configured' }),
+            text: () => Promise.resolve(JSON.stringify({ error: 'Email sender is not configured' })),
+          });
+        }
+        if (url.includes('/api/admin/users') && method === 'GET') {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve([...mockUsers]),
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      })
+    );
+
+    const user = userEvent.setup();
+    renderUsersPage();
+
+    await screen.findByText('Bob Author');
+
+    const resendBtn = screen.getByRole('button', { name: 'Resend invite to Bob Author' });
+    await user.click(resendBtn);
+
+    const errorBanner = await screen.findByTestId('resend-invite-error');
+    expect(errorBanner.getAttribute('role')).toBe('alert');
+    expect(errorBanner.textContent).toContain('Email sender is not configured');
+    expect(screen.queryByTestId('resend-invite-success')).toBeNull();
+
+    errorSpy.mockRestore();
   });
 });

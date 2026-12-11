@@ -23,12 +23,6 @@ This document tracks upcoming priorities, planned enhancements, and long-term ar
   - Allow authors to manage translated versions of the same post/page.
   - Serve content via subdirectories (e.g., `/en/post-slug` vs `/fr/post-slug`).
 
-### Connect an Email Sender
-- **Goal**: Automatically dispatch onboarding invitation and authentication emails to new users directly from Zygo CMS.
-- **Details**:
-  - Integrate an email delivery provider (e.g., Cloudflare Email Routing / Workers Email, Resend, or Mailchannels).
-  - Automatically deliver the onboarding email with access instructions when an admin invites a user, eliminating the manual copy-paste workflow.
-
 ---
 
 ## 3. Icebox & Long-Term Considerations

@@ -884,6 +884,71 @@ pub fn parse_form_payload(body_text: &str, content_type: &str) -> std::result::R
     })
 }
 
+/// Resolves the admin `/submissions` link for contact form notification emails.
+pub fn resolve_admin_submissions_url(
+    canonical_origin: Option<&str>,
+    req_host: Option<&str>,
+    admin_sub: &str,
+) -> Option<String> {
+    let sub = if admin_sub.trim().is_empty() {
+        "admin"
+    } else {
+        admin_sub.trim()
+    };
+
+    if let Some(origin) = canonical_origin.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(parsed) = worker::Url::parse(origin) {
+            if matches!(parsed.scheme(), "http" | "https") {
+                if let Some(host) = parsed.host_str() {
+                    let is_local_or_ip =
+                        host == "localhost" || host.parse::<std::net::IpAddr>().is_ok();
+                    let port_part = parsed.port().map(|p| format!(":{}", p)).unwrap_or_default();
+                    if is_local_or_ip {
+                        return Some(format!(
+                            "{}://{}{}/submissions",
+                            parsed.scheme(),
+                            host,
+                            port_part
+                        ));
+                    }
+                    let root_host = host.strip_prefix("www.").unwrap_or(host);
+                    let admin_prefix = format!("{}.", sub);
+                    let target_host = if root_host.starts_with(&admin_prefix) {
+                        root_host.to_string()
+                    } else {
+                        format!("{}.{}", sub, root_host)
+                    };
+                    return Some(format!(
+                        "{}://{}{}/submissions",
+                        parsed.scheme(),
+                        target_host,
+                        port_part
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(host) = req_host.map(str::trim).filter(|s| !s.is_empty()) {
+        let host_no_port = host.split(':').next().unwrap_or(host);
+        let is_local_or_ip =
+            host_no_port == "localhost" || host_no_port.parse::<std::net::IpAddr>().is_ok();
+        if is_local_or_ip {
+            return Some(format!("http://{}/submissions", host));
+        }
+        let root_host = host.strip_prefix("www.").unwrap_or(host);
+        let admin_prefix = format!("{}.", sub);
+        let target_host = if root_host.starts_with(&admin_prefix) {
+            root_host.to_string()
+        } else {
+            format!("{}.{}", sub, root_host)
+        };
+        return Some(format!("https://{}/submissions", target_host));
+    }
+
+    None
+}
+
 pub async fn submit_form(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
     // 1. 64 KB Content-Length enforcement
     let _content_length: usize = match req.headers().get("content-length").ok().flatten() {
@@ -1038,15 +1103,102 @@ pub async fn submit_form(mut req: Request, ctx: RouteContext<()>) -> Result<Resp
     };
 
     match zygo_core::db::form_submission::create(&db, &parsed.submission).await {
-        Ok(_) => json_response(
-            &serde_json::json!({
-                "success": true,
-                "message": "Thank you for your submission."
-            }),
-            200,
-            &req,
-            &ctx.env,
-        ),
+        Ok(_) => {
+            // Non-blocking (best-effort) submission email notification
+            let settings = zygo_core::db::setting::get_settings_map(&db)
+                .await
+                .unwrap_or_default();
+            let email_enabled = settings
+                .get(zygo_core::email::SETTING_EMAIL_ENABLED)
+                .map(|v| v.trim().eq_ignore_ascii_case("true"))
+                .unwrap_or(false);
+            let notify_submissions = settings
+                .get(zygo_core::email::SETTING_EMAIL_NOTIFY_SUBMISSIONS)
+                .map(|v| v.trim().eq_ignore_ascii_case("true"))
+                .unwrap_or(false);
+
+            if email_enabled && notify_submissions {
+                let recipients = zygo_core::email::parse_recipient_list(
+                    settings
+                        .get(zygo_core::email::SETTING_EMAIL_NOTIFY_TO)
+                        .map(|s| s.as_str())
+                        .unwrap_or(""),
+                );
+
+                if !recipients.is_empty() {
+                    let admin_sub = ctx
+                        .env
+                        .var("ADMIN_SUBDOMAIN")
+                        .ok()
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "admin".to_string());
+                    let canonical_origin = settings
+                        .get("canonical_origin")
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| {
+                            let origin = utils::get_canonical_origin(&req, &ctx.env);
+                            if origin.is_empty() {
+                                None
+                            } else {
+                                Some(origin)
+                            }
+                        });
+                    let req_host = req
+                        .url()
+                        .ok()
+                        .and_then(|u| u.host_str().map(|s| s.to_string()));
+                    let submissions_url = resolve_admin_submissions_url(
+                        canonical_origin.as_deref(),
+                        req_host.as_deref(),
+                        &admin_sub,
+                    );
+                    let site_title = settings
+                        .get("site_title")
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "Zygo CMS".to_string());
+
+                    let outbound = zygo_core::email::build_submission_notification_email(
+                        &zygo_core::email::SubmissionEmailParams {
+                            recipients,
+                            site_title,
+                            form_name: parsed
+                                .submission
+                                .form_name
+                                .clone()
+                                .unwrap_or_else(|| "contact".to_string()),
+                            page_path: parsed.submission.page_path.clone(),
+                            sender_name: parsed.submission.sender_name.clone(),
+                            sender_email: parsed.submission.sender_email.clone(),
+                            subject: parsed.submission.subject.clone(),
+                            message: parsed.submission.message.clone(),
+                            metadata_json: parsed.submission.metadata_json.clone(),
+                            submissions_url,
+                        },
+                    );
+
+                    let outcome =
+                        zygo_core::email::send_outbound_email(&ctx.env, &settings, &outbound).await;
+                    if !outcome.sent {
+                        worker::console_error!(
+                            "submit_form: failed to send submission alert email: {}",
+                            outcome.error.as_deref().unwrap_or("unknown error")
+                        );
+                    }
+                }
+            }
+
+            json_response(
+                &serde_json::json!({
+                    "success": true,
+                    "message": "Thank you for your submission."
+                }),
+                200,
+                &req,
+                &ctx.env,
+            )
+        }
         Err(e) => {
             worker::console_error!("submit_form: D1 insertion error: {e}");
             json_response(
@@ -1202,5 +1354,30 @@ mod tests {
             ..Default::default()
         };
         assert!(oversized.validate().is_err());
+    }
+
+    #[test]
+    fn test_resolve_admin_submissions_url() {
+        assert_eq!(
+            resolve_admin_submissions_url(
+                Some("https://www.example.com"),
+                Some("www.example.com"),
+                "admin"
+            ),
+            Some("https://admin.example.com/submissions".to_string())
+        );
+        assert_eq!(
+            resolve_admin_submissions_url(Some("https://example.com"), None, "cms"),
+            Some("https://cms.example.com/submissions".to_string())
+        );
+        assert_eq!(
+            resolve_admin_submissions_url(None, Some("www.example.com"), "admin"),
+            Some("https://admin.example.com/submissions".to_string())
+        );
+        assert_eq!(
+            resolve_admin_submissions_url(Some("http://localhost:8788"), None, "admin"),
+            Some("http://localhost:8788/submissions".to_string())
+        );
+        assert_eq!(resolve_admin_submissions_url(None, None, "admin"), None);
     }
 }

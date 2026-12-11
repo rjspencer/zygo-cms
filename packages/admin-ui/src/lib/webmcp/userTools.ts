@@ -74,6 +74,7 @@ async function requestUsersApi(
  * - create_user
  * - update_user
  * - delete_user
+ * - resend_user_invite
  */
 export function createGlobalUserTools(): WebMCPToolDefinition[] {
   const listUsersTool: WebMCPToolDefinition = {
@@ -156,6 +157,11 @@ export function createGlobalUserTools(): WebMCPToolDefinition[] {
           type: 'string',
           description: 'Optional avatar image URL',
         },
+        send_invite: {
+          type: 'boolean',
+          description:
+            'Whether to automatically send an onboarding invitation email via Cloudflare Email Service (defaults to true when email is enabled)',
+        },
       },
       required: ['email'],
       additionalProperties: false,
@@ -174,7 +180,11 @@ export function createGlobalUserTools(): WebMCPToolDefinition[] {
         resolvedRole = roleCheck.value;
       }
 
-      const payload: Record<string, string> = {
+      if (args.send_invite !== undefined && typeof args.send_invite !== 'boolean') {
+        return errorResult('Field "send_invite" must be a boolean.');
+      }
+
+      const payload: Record<string, string | boolean> = {
         email: args.email.trim(),
         role: resolvedRole,
       };
@@ -189,6 +199,9 @@ export function createGlobalUserTools(): WebMCPToolDefinition[] {
       }
       if (typeof args.avatar_url === 'string' && args.avatar_url.trim()) {
         payload.avatar_url = args.avatar_url.trim();
+      }
+      if (typeof args.send_invite === 'boolean') {
+        payload.send_invite = args.send_invite;
       }
 
       const response = await requestUsersApi('/api/admin/users', 'Failed to create user', {
@@ -333,5 +346,39 @@ export function createGlobalUserTools(): WebMCPToolDefinition[] {
     },
   };
 
-  return [listUsersTool, createUserTool, updateUserTool, deleteUserTool];
+  const resendUserInviteTool: WebMCPToolDefinition = {
+    name: 'resend_user_invite',
+    description:
+      'Resend an onboarding invitation email to an existing CMS user via Cloudflare Email Service',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'number',
+          description: 'Numeric ID of the user to resend the invitation email to (required)',
+        },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    handler: async (args: Record<string, any>): Promise<WebMCPToolResult> => {
+      const idCheck = parsePositiveUserId(args.id);
+      if (!idCheck.ok) {
+        return errorResult(idCheck.error);
+      }
+
+      const response = await requestUsersApi(
+        `/api/admin/users/${idCheck.value}/resend-invite`,
+        'Failed to resend user invite',
+        { method: 'POST' }
+      );
+      if (!response.ok) {
+        return response.result;
+      }
+
+      return jsonResult(response.data);
+    },
+  };
+
+  return [listUsersTool, createUserTool, updateUserTool, deleteUserTool, resendUserInviteTool];
 }

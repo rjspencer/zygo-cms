@@ -4,25 +4,14 @@ import { describe, it, expect } from 'vitest';
 import { Theme } from '@radix-ui/themes';
 import { FormProvider, useForm } from 'react-hook-form';
 import { AiCrawlSettingsCard } from './AiCrawlSettingsCard';
+import { DEFAULT_SETTINGS_VALUES } from '../hooks/useSettingsForm';
 import type { SettingsFormValues } from '../types';
 
 const defaultValues: SettingsFormValues = {
+  ...DEFAULT_SETTINGS_VALUES,
   siteTitle: 'My Test Site',
   canonicalOrigin: 'https://example.com',
   description: 'Test',
-  analyticsEnabled: false,
-  analyticsSiteTag: '',
-  docsModeEnabled: false,
-  docsPath: '/docs',
-  siteLogo: '',
-  siteLogoDark: '',
-  siteFavicon: '',
-  defaultOgImage: '',
-  footerText: '',
-  aiBotsProtection: 'disabled',
-  aiSearch: 'disabled',
-  aiTraining: 'disabled',
-  aiUser: 'disabled',
 };
 
 const TestWrapper: React.FC<{ initialValues?: Partial<SettingsFormValues>; configured?: boolean }> = ({

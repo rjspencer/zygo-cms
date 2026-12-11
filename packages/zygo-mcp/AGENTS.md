@@ -50,9 +50,11 @@
 - `zygo_update_theme_settings`: Update custom theme CSS or active preset.
 - `zygo_reset_theme_to_defaults`: Reset theme styling back to default configuration.
 
-### 5. Settings, Cache & SEO
-- `zygo_get_settings`: Retrieve site-wide settings (branding, logos, favicon, OG images, canonical origin, footer).
-- `zygo_update_settings`: Update site-wide key-value settings map.
+### 5. Settings, Email, Cache & SEO
+- `zygo_get_settings`: Retrieve site-wide settings (branding, logos, favicon, OG images, canonical origin, footer, analytics, and Cloudflare Email Service settings).
+- `zygo_update_settings`: Update site-wide key-value settings map, including email sender configuration (`email_enabled`, `email_from_address`, `email_from_name`, `email_cf_account_id`, `email_api_key`, `email_notify_submissions`, `email_notify_to`).
+- `zygo_get_email_status`: Get Cloudflare Email Service configuration status, active transport (`binding`, `rest_api`, or `none`), sender info, and contact form alert settings.
+- `zygo_send_test_email`: Send a test transactional email via Cloudflare Email Service to an optional `to` address (defaults to the authenticated admin's email).
 - `zygo_get_ai_crawl_settings`: Get Cloudflare AI Crawl Control edge settings (`ai_bots_protection`, `ai_search`, `ai_training`, `ai_user`).
 - `zygo_update_ai_crawl_settings`: Update Cloudflare AI Crawl Control edge settings.
 - `zygo_clear_cache`: Purge edge cache and rotate stylesheet cache hash.
@@ -71,6 +73,7 @@
 
 ### 8. User Management
 - `zygo_list_users`: List CMS users with optional filtering by role (`admin`, `editor`, `author`) and `include_deleted`.
-- `zygo_create_user`: Invite/create a new CMS user with `email` and `role` (`admin`, `editor`, or `author`; defaults to `author`).
+- `zygo_create_user`: Invite/create a new CMS user with `email`, `role` (`admin`, `editor`, or `author`; defaults to `author`), and optional `send_invite` boolean (defaults to `true`) to control automatic onboarding email delivery.
 - `zygo_update_user`: Update an existing CMS user's role or profile fields by numeric `id`.
 - `zygo_delete_user`: Soft-delete a CMS user by numeric `id` with optional `dry_run` preview.
+- `zygo_resend_user_invite`: Resend the onboarding invitation email to an existing CMS user by numeric `id`.

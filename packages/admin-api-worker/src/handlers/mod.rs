@@ -11,3 +11,4 @@ pub mod cache_admin;
 pub mod submissions;
 pub mod backup;
 pub mod themes;
+pub mod email;

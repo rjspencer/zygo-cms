@@ -9,6 +9,7 @@ import { createGlobalRedirectTools } from './redirectTools';
 import { createGlobalSubmissionTools } from './submissionTools';
 import { createGlobalBackupTools } from './backupTools';
 import { createGlobalUserTools } from './userTools';
+import { createGlobalEmailTools } from './emailTools';
 
 export class WebMCPRegistry {
   private tools = new Map<string, WebMCPToolDefinition>();
@@ -367,9 +368,14 @@ export class WebMCPRegistry {
   registerUserTools(): () => void {
     return this.registerTools(createGlobalUserTools());
   }
+
+  registerEmailTools(): () => void {
+    return this.registerTools(createGlobalEmailTools());
+  }
 }
 
 export { createGlobalRedirectTools } from './redirectTools';
 export { createGlobalSubmissionTools } from './submissionTools';
 export { createGlobalBackupTools } from './backupTools';
 export { createGlobalUserTools } from './userTools';
+export { createGlobalEmailTools } from './emailTools';

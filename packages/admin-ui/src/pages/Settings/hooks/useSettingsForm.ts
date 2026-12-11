@@ -20,6 +20,13 @@ export const DEFAULT_SETTINGS_VALUES: SettingsFormValues = {
   aiSearch: 'disabled',
   aiTraining: 'disabled',
   aiUser: 'disabled',
+  emailEnabled: false,
+  emailFromAddress: '',
+  emailFromName: '',
+  emailCfAccountId: '',
+  emailApiKey: '',
+  emailNotifySubmissions: false,
+  emailNotifyTo: '',
 };
 
 export function useSettingsForm(
@@ -61,6 +68,13 @@ export function useSettingsForm(
         aiSearch: aiCrawlData?.ai_search || 'disabled',
         aiTraining: aiCrawlData?.ai_training || 'disabled',
         aiUser: aiCrawlData?.ai_user || 'disabled',
+        emailEnabled: settingsData?.email_enabled === 'true',
+        emailFromAddress: (settingsData?.email_from_address as string) || '',
+        emailFromName: (settingsData?.email_from_name as string) || '',
+        emailCfAccountId: (settingsData?.email_cf_account_id as string) || '',
+        emailApiKey: (settingsData?.email_api_key as string) || '',
+        emailNotifySubmissions: settingsData?.email_notify_submissions === 'true',
+        emailNotifyTo: (settingsData?.email_notify_to as string) || '',
       });
     }
   }, [settingsData, aiCrawlData, methods]);
@@ -79,7 +93,7 @@ export function useSettingsForm(
   const handleSave = methods.handleSubmit(async (values) => {
     setError(null);
     try {
-      await saveSettings({
+      const settingsPayload: Record<string, string> = {
         site_title: values.siteTitle,
         canonical_origin: values.canonicalOrigin,
         description: values.description,
@@ -92,7 +106,21 @@ export function useSettingsForm(
         site_favicon: values.siteFavicon,
         default_og_image: values.defaultOgImage,
         footer_text: values.footerText,
-      });
+        email_enabled: values.emailEnabled ? 'true' : 'false',
+        email_from_address: values.emailFromAddress,
+        email_from_name: values.emailFromName,
+        email_cf_account_id: values.emailCfAccountId,
+        email_notify_submissions: values.emailNotifySubmissions ? 'true' : 'false',
+        email_notify_to: values.emailNotifyTo,
+      };
+
+      const trimmedApiKey = values.emailApiKey.trim();
+      const isMaskedPlaceholder = trimmedApiKey.length > 0 && /^[•*]+$/.test(trimmedApiKey);
+      if (!isMaskedPlaceholder) {
+        settingsPayload.email_api_key = values.emailApiKey;
+      }
+
+      await saveSettings(settingsPayload);
 
       if (aiCrawlData?.configured && saveAiCrawlSettings) {
         await saveAiCrawlSettings({

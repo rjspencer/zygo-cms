@@ -17,6 +17,12 @@ migrations_dir = "../../migrations"
 binding = "MEDIA"
 bucket_name = "zygo-cms-media"
 
+# Optional: Native Cloudflare Email Service binding (zero-secret transactional email).
+# Uncomment after onboarding your domain to Cloudflare Email Sending, then set
+# "From Email Address" and enable transactional emails in Admin Settings.
+# [[send_email]]
+# name = "EMAIL"
+
 [vars]
 ENVIRONMENT = "production"
 EDGE_TTL_SECONDS = "86400"

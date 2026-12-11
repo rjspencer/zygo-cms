@@ -1,9 +1,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../utils/api';
-import type { UserItem, InviteUserPayload, EditUserPayload } from '../types';
+import type {
+  UserItem,
+  InviteUserPayload,
+  EditUserPayload,
+  CreateUserResponse,
+  ResendInviteResponse,
+} from '../types';
 
 interface UseUsersDataOptions {
-  onInviteSuccess?: (data: UserItem, variables: InviteUserPayload) => void;
+  onInviteSuccess?: (data: CreateUserResponse, variables: InviteUserPayload) => void;
   onEditSuccess?: (data: UserItem) => void;
   onDeleteSuccess?: (deletedId: number) => void;
 }
@@ -32,7 +38,7 @@ export function useUsersData(options?: UseUsersDataOptions) {
 
   const fetchError = queryError ? (queryError as Error).message : null;
 
-  const inviteMutation = useMutation({
+  const inviteMutation = useMutation<CreateUserResponse, Error, InviteUserPayload>({
     mutationFn: async (payload: InviteUserPayload) => {
       const res = await apiFetch('/api/admin/users', {
         method: 'POST',
@@ -53,8 +59,9 @@ export function useUsersData(options?: UseUsersDataOptions) {
       return res.json();
     },
     onSuccess: (data, variables) => {
+      const { invite_email: _inviteEmail, ...userItem } = data;
       queryClient.setQueryData<UserItem[]>(['adminUsers'], (old) =>
-        old ? [...old, data] : [data]
+        old ? [...old, userItem] : [userItem]
       );
       options?.onInviteSuccess?.(data, variables);
     },
@@ -112,6 +119,32 @@ export function useUsersData(options?: UseUsersDataOptions) {
     },
   });
 
+  const resendInviteMutation = useMutation<ResendInviteResponse, Error, number>({
+    mutationFn: async (id: number) => {
+      const res = await apiFetch(`/api/admin/users/${id}/resend-invite`, {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        let errMsg = 'Failed to resend invite email';
+        try {
+          const raw = await res.text();
+          if (raw) {
+            try {
+              const errData = JSON.parse(raw);
+              errMsg = errData?.error || errData?.message || raw;
+            } catch {
+              errMsg = raw;
+            }
+          }
+        } catch {
+          // Use default error message
+        }
+        throw new Error(errMsg);
+      }
+      return res.json();
+    },
+  });
+
   return {
     users,
     loading,
@@ -119,5 +152,6 @@ export function useUsersData(options?: UseUsersDataOptions) {
     inviteMutation,
     editMutation,
     deleteMutation,
+    resendInviteMutation,
   };
 }

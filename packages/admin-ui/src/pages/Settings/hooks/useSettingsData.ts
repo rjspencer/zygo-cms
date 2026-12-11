@@ -1,6 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../../../utils/api';
-import type { SettingsApiResponse, AiCrawlApiResponse } from '../types';
+import type {
+  SettingsApiResponse,
+  AiCrawlApiResponse,
+  EmailStatusApiResponse,
+  SendTestEmailResponse,
+} from '../types';
 
 export function useSettingsData() {
   const queryClient = useQueryClient();
@@ -20,6 +25,23 @@ export function useSettingsData() {
       const res = await apiFetch('/api/cloudflare/ai-crawl');
       if (!res.ok) throw new Error('Failed to fetch AI crawl settings');
       return res.json();
+    },
+  });
+
+  const emailStatusQuery = useQuery<EmailStatusApiResponse | null>({
+    queryKey: ['email-status'],
+    queryFn: async () => {
+      try {
+        const res = await apiFetch('/api/admin/email/status');
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && typeof data === 'object' && ('transport' in data || typeof data.configured === 'boolean')) {
+          return data as EmailStatusApiResponse;
+        }
+        return null;
+      } catch {
+        return null;
+      }
     },
   });
 
@@ -90,6 +112,28 @@ export function useSettingsData() {
     },
   });
 
+  const sendTestEmailMutation = useMutation<SendTestEmailResponse, Error, string | undefined>({
+    mutationFn: async (to?: string) => {
+      const payload = to && to.trim() ? { to: to.trim() } : {};
+      const res = await apiFetch('/api/admin/email/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        let msg = 'Failed to send test email';
+        try {
+          const errData = await res.json();
+          if (errData?.error || errData?.message) {
+            msg = errData.error || errData.message;
+          }
+        } catch (_) {}
+        throw new Error(msg);
+      }
+      return res.json();
+    },
+  });
+
   return {
     clearCache: clearCacheMutation.mutate,
     isClearingCache: clearCacheMutation.isPending,
@@ -99,12 +143,20 @@ export function useSettingsData() {
     isLoading: query.isLoading,
     aiCrawlData: aiCrawlQuery.data,
     isAiCrawlLoading: aiCrawlQuery.isLoading,
+    emailStatus: emailStatusQuery.data ?? undefined,
+    isEmailStatusLoading: emailStatusQuery.isLoading,
+    sendTestEmail: sendTestEmailMutation.mutateAsync,
+    isSendingTestEmail: sendTestEmailMutation.isPending,
+    testEmailSuccess: sendTestEmailMutation.data ?? null,
+    testEmailError: sendTestEmailMutation.error?.message ?? null,
+    resetTestEmailState: sendTestEmailMutation.reset,
     isSaving: updateMutation.isPending || updateAiCrawlMutation.isPending,
     saveSettings: updateMutation.mutateAsync,
     saveAiCrawlSettings: updateAiCrawlMutation.mutateAsync,
     invalidate: () => {
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       queryClient.invalidateQueries({ queryKey: ['ai-crawl-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['email-status'] });
     },
   };
 }
