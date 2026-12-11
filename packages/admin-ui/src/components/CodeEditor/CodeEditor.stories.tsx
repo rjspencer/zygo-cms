@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { within, userEvent, expect } from '@storybook/test';
+import { within, userEvent, expect } from 'storybook/test';
 import { Theme, Box } from '@radix-ui/themes';
 import { CodeEditor } from './CodeEditor';
 import { ThemeProvider } from '../../context/ThemeModeContext';

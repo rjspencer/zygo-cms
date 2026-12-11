@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { fn, userEvent, within, expect, waitFor } from '@storybook/test';
+import { fn, userEvent, within, expect, waitFor } from 'storybook/test';
 import { Theme } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
 import type { Blocker } from 'react-router-dom';

@@ -45,7 +45,7 @@ pub struct JwksResponse {
 }
 
 struct CachedJwks {
-    keys: HashMap<String, rsa::RsaPublicKey>,
+    keys: HashMap<String, rsa::PublicKey>,
     fetched_at: u64,
 }
 
@@ -54,7 +54,7 @@ const JWKS_CACHE_TTL_SECS: u64 = 3600; // 1 hour TTL
 const JWKS_REFETCH_THROTTLE_SECS: u64 = 60; // Rate-limit JWKS network refetches
 
 #[cfg(test)]
-pub fn set_cached_jwk(kid: &str, key: rsa::RsaPublicKey) {
+pub fn set_cached_jwk(kid: &str, key: rsa::PublicKey) {
     let mut guard = JWKS_CACHE.lock().unwrap();
     let cache = guard.get_or_insert_with(|| CachedJwks {
         keys: HashMap::new(),
@@ -160,15 +160,15 @@ fn base64_url_decode(s: &str) -> Result<Vec<u8>, AppError> {
         .map_err(|e| AppError::Unauthorized(format!("Invalid base64 encoding: {}", e)))
 }
 
-fn parse_jwk_to_rsa_public_key(jwk: &JwkKey) -> Result<rsa::RsaPublicKey, AppError> {
+fn parse_jwk_to_rsa_public_key(jwk: &JwkKey) -> Result<rsa::PublicKey, AppError> {
     if jwk.kty != "RSA" {
         return Err(AppError::Unauthorized("JWK is not an RSA key".into()));
     }
     let n_bytes = base64_url_decode(&jwk.n)?;
     let e_bytes = base64_url_decode(&jwk.e)?;
-    let n = rsa::BigUint::from_bytes_be(&n_bytes);
-    let e = rsa::BigUint::from_bytes_be(&e_bytes);
-    rsa::RsaPublicKey::new(n, e)
+    let n = rsa::BoxedUint::from_be_slice_vartime(&n_bytes);
+    let e = rsa::BoxedUint::from_be_slice_vartime(&e_bytes);
+    rsa::PublicKey::new(n, e)
         .map_err(|err| AppError::Unauthorized(format!("Invalid RSA public key parameters: {}", err)))
 }
 
@@ -207,7 +207,7 @@ fn validate_issuer(iss: &str, configured_team_domain: Option<&str>) -> Result<()
     Ok(())
 }
 
-async fn get_public_key_for_kid(kid: &str, iss: &str) -> Result<rsa::RsaPublicKey, AppError> {
+async fn get_public_key_for_kid(kid: &str, iss: &str) -> Result<rsa::PublicKey, AppError> {
     let now = current_epoch_seconds();
 
     // 1. Check in-memory cache
@@ -700,7 +700,7 @@ mod tests {
     fn make_test_jwt(
         header: &serde_json::Value,
         payload: &serde_json::Value,
-        priv_key: Option<&rsa::RsaPrivateKey>,
+        priv_key: Option<&rsa::PrivateKey>,
     ) -> String {
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
         use rsa::pkcs1v15::SigningKey;
@@ -723,9 +723,9 @@ mod tests {
 
     #[test]
     fn test_verify_cloudflare_jwt_valid_rs256_signature() {
-        let mut rng = rand::thread_rng();
-        let priv_key = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let pub_key = rsa::RsaPublicKey::from(&priv_key);
+        let mut rng = rand::rng();
+        let priv_key = rsa::PrivateKey::new(&mut rng, 2048).unwrap();
+        let pub_key = rsa::PublicKey::from(&priv_key);
         let kid = "valid-kid-1";
         set_cached_jwk(kid, pub_key);
 
@@ -757,9 +757,9 @@ mod tests {
 
     #[test]
     fn test_verify_cloudflare_jwt_tampered_payload_rejected() {
-        let mut rng = rand::thread_rng();
-        let priv_key = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let pub_key = rsa::RsaPublicKey::from(&priv_key);
+        let mut rng = rand::rng();
+        let priv_key = rsa::PrivateKey::new(&mut rng, 2048).unwrap();
+        let pub_key = rsa::PublicKey::from(&priv_key);
         let kid = "tamper-kid";
         set_cached_jwk(kid, pub_key);
 
@@ -834,9 +834,9 @@ mod tests {
 
     #[test]
     fn test_verify_cloudflare_jwt_untrusted_issuer_rejected() {
-        let mut rng = rand::thread_rng();
-        let priv_key = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let pub_key = rsa::RsaPublicKey::from(&priv_key);
+        let mut rng = rand::rng();
+        let priv_key = rsa::PrivateKey::new(&mut rng, 2048).unwrap();
+        let pub_key = rsa::PublicKey::from(&priv_key);
         let kid = "kid-rogue";
         set_cached_jwk(kid, pub_key);
 
@@ -857,9 +857,9 @@ mod tests {
 
     #[test]
     fn test_verify_cloudflare_jwt_expired_token_rejected() {
-        let mut rng = rand::thread_rng();
-        let priv_key = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let pub_key = rsa::RsaPublicKey::from(&priv_key);
+        let mut rng = rand::rng();
+        let priv_key = rsa::PrivateKey::new(&mut rng, 2048).unwrap();
+        let pub_key = rsa::PublicKey::from(&priv_key);
         let kid = "kid-expired";
         set_cached_jwk(kid, pub_key);
 
@@ -880,9 +880,9 @@ mod tests {
 
     #[test]
     fn test_verify_cloudflare_jwt_aud_mismatch_rejected() {
-        let mut rng = rand::thread_rng();
-        let priv_key = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let pub_key = rsa::RsaPublicKey::from(&priv_key);
+        let mut rng = rand::rng();
+        let priv_key = rsa::PrivateKey::new(&mut rng, 2048).unwrap();
+        let pub_key = rsa::PublicKey::from(&priv_key);
         let kid = "kid-aud";
         set_cached_jwk(kid, pub_key);
 
