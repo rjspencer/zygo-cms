@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { fn, userEvent, fireEvent, within, expect } from '@storybook/test';
+import { fn, userEvent, fireEvent, within, expect } from 'storybook/test';
 import { Theme } from '@radix-ui/themes';
 import '@radix-ui/themes/styles.css';
 import { MemoryRouter } from 'react-router-dom';
