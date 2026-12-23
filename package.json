@@ -46,16 +46,16 @@
         "@tailwindcss/cli": "^4.3.5",
         "@tailwindcss/vite": "^4.3.5",
         "@testing-library/dom": "^10.4.2",
-        "@testing-library/user-event": "^14.6.14",
+        "@testing-library/user-event": "^14.6.15",
         "@vitest/coverage-v8": "^5.1.2",
         "autoprefixer": "^10.7.1",
         "concurrently": "^10.1.0",
         "happy-dom": "^21.0.4",
         "picocolors": "^1.1.1",
-        "postcss": "^8.5.34",
+        "postcss": "^8.5.35",
         "tailwindcss": "^4.3.5",
-        "vite": "^8.4.2",
+        "vite": "^8.4.4",
         "vitest": "^5.1.2",
-        "wrangler": "^4.172.1"
+        "wrangler": "^4.176.0"
     }
 }
